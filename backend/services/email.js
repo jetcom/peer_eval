@@ -15,9 +15,10 @@ const APP_URL = process.env.FRONTEND_URL || 'http://localhost:3002';
  * @param {string} options.html - HTML content
  * @param {string} [options.text] - Plain text content (optional)
  * @param {string} [options.from] - From address (optional)
+ * @param {string} [options.replyTo] - Reply-To address (optional)
  * @returns {Promise<Object>} - Resend response
  */
-async function sendEmail({ to, subject, html, text, from = DEFAULT_FROM }) {
+async function sendEmail({ to, subject, html, text, from = DEFAULT_FROM, replyTo }) {
   if (!process.env.RESEND_API_KEY) {
     console.warn('RESEND_API_KEY not set - email not sent:', { to, subject });
     return { success: false, error: 'RESEND_API_KEY not configured' };
@@ -30,6 +31,7 @@ async function sendEmail({ to, subject, html, text, from = DEFAULT_FROM }) {
       subject,
       html,
       text: text || stripHtml(html),
+      ...(replyTo ? { replyTo } : {}),
     });
 
     if (error) {
@@ -150,6 +152,47 @@ async function notifyAdminNewInstructor({ adminEmails, instructor, approveUrl, r
     to: adminEmails,
     subject: `New Instructor Registration: ${firstName} ${lastName}`,
     html,
+  });
+}
+
+/**
+ * Tell admins an instructor sent feedback about PeerEval. Replying to the
+ * email goes to the instructor.
+ */
+async function notifyAdminInstructorFeedback({ adminEmails, instructor, worksWell, needsWork }) {
+  const name = `${instructor.firstName || ''} ${instructor.lastName || ''}`.trim() || instructor.email;
+  const where = [instructor.department, instructor.university].filter(Boolean).join(' - ');
+
+  const section = (title, body, color) => body ? `
+      <h3 style="color: #1a1a1a; margin: 24px 0 8px; font-size: 16px;">${title}</h3>
+      <div style="border-left: 4px solid ${color}; background: #fafafa; padding: 12px 16px; border-radius: 0 8px 8px 0; white-space: pre-wrap;">${escapeHtml(body)}</div>` : '';
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto;">
+      <h2 style="color: #1a1a1a;">Instructor Feedback</h2>
+      <p style="margin: 5px 0;"><strong>${escapeHtml(name)}</strong> (${escapeHtml(instructor.email)})</p>
+      ${where ? `<p style="margin: 5px 0; color: #666;">${escapeHtml(where)}</p>` : ''}
+      ${section('What works', worksWell, '#16a34a')}
+      ${section("What doesn't", needsWork, '#d97706')}
+
+      <p style="margin-top: 24px;">
+        <a href="${APP_URL}/admin?tab=feedback" style="color: #2563eb; text-decoration: underline;">
+          See all feedback on the website
+        </a>
+      </p>
+
+      <p style="color: #666; font-size: 14px; margin-top: 30px;">
+        Reply to this email to answer ${escapeHtml(instructor.firstName || name)} directly.<br />
+        — PeerEvals System
+      </p>
+    </div>
+  `;
+
+  return sendEmail({
+    to: adminEmails,
+    subject: `Instructor Feedback from ${name}`,
+    html,
+    replyTo: instructor.email,
   });
 }
 
@@ -979,6 +1022,7 @@ module.exports = {
   sendPendingInstructorDigest,
   sendEmail,
   notifyAdminNewInstructor,
+  notifyAdminInstructorFeedback,
   notifyInstructorApproved,
   notifyInstructorRejected,
   sendEvaluationReminder,
