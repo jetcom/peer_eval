@@ -16,6 +16,7 @@ const nudgeTemplateRoutes = require('./routes/nudgeTemplates');
 const reminderScheduleRoutes = require('./routes/reminderSchedules');
 const activityLogRoutes = require('./routes/activityLogs');
 const paperReviewRoutes = require('./routes/paperReview');
+const feedbackRoutes = require('./routes/feedback');
 const { initializeDatabase } = require('./database');
 const { startScheduler } = require('./services/reminderScheduler');
 
@@ -104,6 +105,7 @@ app.use('/api/nudge-templates', nudgeTemplateRoutes);
 app.use('/api/reminder-schedules', reminderScheduleRoutes);
 app.use('/api/activity-logs', activityLogRoutes);
 app.use('/api/paper-review', paperReviewRoutes);
+app.use('/api/feedback', feedbackRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

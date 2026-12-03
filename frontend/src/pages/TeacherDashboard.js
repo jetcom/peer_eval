@@ -14,6 +14,7 @@ import TemplatesTab from '../components/admin/TemplatesTab';
 import EditStudentModal from '../components/admin/EditStudentModal';
 import ClassRoster from '../components/admin/ClassRoster';
 import CsvImportPreviewModal from '../components/admin/CsvImportPreviewModal';
+import FeedbackModal from '../components/admin/FeedbackModal';
 function TeacherDashboard() {
   const { user, logout, mustChangePassword } = useAuth();
   const { darkMode, toggleDarkMode } = useTheme();
@@ -42,6 +43,7 @@ function TeacherDashboard() {
   const [sendEmailsOnUpload, setSendEmailsOnUpload] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [reportGroup, setReportGroup] = useState('all');
   const [showExtensionsModal, setShowExtensionsModal] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState(null);
@@ -431,6 +433,9 @@ function TeacherDashboard() {
           <button className="btn btn-secondary" onClick={() => setShowHelp(true)}>
             Help
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowFeedback(true)}>
+            Feedback
+          </button>
           <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>
             View as Student
           </button>
@@ -439,6 +444,10 @@ function TeacherDashboard() {
           </button>
         </div>
       </div>
+
+      {showFeedback && (
+        <FeedbackModal darkMode={darkMode} onClose={() => setShowFeedback(false)} />
+      )}
 
       {/* Help Modal */}
       {showHelp && (

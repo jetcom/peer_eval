@@ -23,6 +23,8 @@ import ClassSelector from '../components/admin/ClassSelector';
 import PendingInstructorsTab from '../components/admin/PendingInstructorsTab';
 import CopyClassModal from '../components/admin/CopyClassModal';
 import CoursesTab from '../components/admin/CoursesTab';
+import FeedbackTab from '../components/admin/FeedbackTab';
+import FeedbackModal from '../components/admin/FeedbackModal';
 import EditStudentModal from '../components/admin/EditStudentModal';
 import CsvImportPreviewModal from '../components/admin/CsvImportPreviewModal';
 
@@ -83,6 +85,8 @@ function AdminDashboard() {
   const [showCopyClassModal, setShowCopyClassModal] = useState(false);
   const [copyingClass, setCopyingClass] = useState(null);
   const [pendingInstructorCount, setPendingInstructorCount] = useState(0);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [feedbackVersion, setFeedbackVersion] = useState(0); // bumped to reload the Feedback tab
   const [pendingCsvFile, setPendingCsvFile] = useState(null);
   const [csvPreview, setCsvPreview] = useState(null);
   const fileInputRef = useRef(null);
@@ -777,6 +781,9 @@ function AdminDashboard() {
           <button className="theme-toggle" onClick={toggleDarkMode}>
             {darkMode ? 'Light' : 'Dark'}
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowFeedback(true)}>
+            Feedback
+          </button>
           <button className="btn btn-secondary" onClick={() => navigate('/dashboard')}>
             Student View
           </button>
@@ -787,6 +794,15 @@ function AdminDashboard() {
       </div>
 
       {/* Modals */}
+      {showFeedback && (
+        <FeedbackModal
+          darkMode={darkMode}
+          onClose={() => {
+            setShowFeedback(false);
+            setFeedbackVersion(v => v + 1);
+          }}
+        />
+      )}
       {showCreateClassModal && (
         <CreateClassModal
           darkMode={darkMode}
@@ -998,6 +1014,14 @@ function AdminDashboard() {
               )}
             </button>
           )}
+          {user?.role === 'admin' && (
+            <button
+              className={`admin-tab ${activeTab === 'feedback' ? 'active' : ''}`}
+              onClick={() => setActiveTab('feedback')}
+            >
+              Feedback
+            </button>
+          )}
         </div>
 
         {activeTab === 'users' && (
@@ -1128,6 +1152,10 @@ function AdminDashboard() {
 
         {activeTab === 'courses' && user?.role === 'admin' && (
           <CoursesTab darkMode={darkMode} />
+        )}
+
+        {activeTab === 'feedback' && user?.role === 'admin' && (
+          <FeedbackTab key={feedbackVersion} darkMode={darkMode} />
         )}
 
         {activeTab === 'instructors' && user?.role === 'admin' && (

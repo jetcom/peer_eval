@@ -55,6 +55,7 @@ model User {
   excusedAsPresenter         PresentationExcusal[] @relation("ExcusedPresenter")
   presentationAssignments    PresentationAssignment[] @relation("AssignedStudent")
   assignedAsPresenter        PresentationAssignment[] @relation("AssignedPresenter")
+  instructorFeedback         InstructorFeedback[]
 
   @@map("users")
 }
@@ -612,6 +613,25 @@ model EvaluationDraft {
 
   @@unique([userId, scope])
   @@map("evaluation_drafts")
+}
+
+// ==========================================
+// INSTRUCTOR FEEDBACK
+// ==========================================
+
+// What an instructor tells us about PeerEval itself: what works for them and
+// what doesn't. Read by admins on the Feedback tab.
+model InstructorFeedback {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  worksWell  String   @default("") @map("works_well")
+  needsWork  String   @default("") @map("needs_work")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@map("instructor_feedback")
 }
 
 // ==========================================
