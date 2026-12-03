@@ -59,10 +59,10 @@ function FeedbackTab({ darkMode }) {
   ) : null;
 
   return (
-    <div className="admin-section">
+    <div className="admin-section" style={{ marginTop: '40px' }}>
       <h3>Instructor Feedback</h3>
       <p style={{ marginBottom: '20px', color: darkMode ? '#93a1a1' : '#666' }}>
-        What instructors say works for them and what doesn't, sent from the Feedback button on the Teacher Dashboard. Newest first.
+        What instructors say works for them and what doesn't, sent from the Feedback button in the dashboard header. Newest first.
       </p>
 
       {message.text && (

@@ -36,7 +36,10 @@ function AdminDashboard() {
   const [activeTab, setActiveTab] = useState(() => {
     const tab = searchParams.get('tab') || localStorage.getItem('adminActiveTab') || 'progress';
     // The Evaluators tab used to be called Evaluations; old links and saved tabs still land on it
-    return tab === 'evaluations' ? 'evaluators' : tab;
+    if (tab === 'evaluations') return 'evaluators';
+    // Feedback is a section of the Instructors tab; emails link to ?tab=feedback
+    if (tab === 'feedback') return 'instructors';
+    return tab;
   });
   const [users, setUsers] = useState([]);
   const [, setGroups] = useState([]);
@@ -1014,14 +1017,6 @@ function AdminDashboard() {
               )}
             </button>
           )}
-          {user?.role === 'admin' && (
-            <button
-              className={`admin-tab ${activeTab === 'feedback' ? 'active' : ''}`}
-              onClick={() => setActiveTab('feedback')}
-            >
-              Feedback
-            </button>
-          )}
         </div>
 
         {activeTab === 'users' && (
@@ -1154,10 +1149,6 @@ function AdminDashboard() {
           <CoursesTab darkMode={darkMode} />
         )}
 
-        {activeTab === 'feedback' && user?.role === 'admin' && (
-          <FeedbackTab key={feedbackVersion} darkMode={darkMode} />
-        )}
-
         {activeTab === 'instructors' && user?.role === 'admin' && (
           <PendingInstructorsTab
             darkMode={darkMode}
@@ -1166,6 +1157,11 @@ function AdminDashboard() {
               fetchPendingInstructorCount();
             }}
           />
+        )}
+
+        {/* Instructor feedback lives under the Instructors tab so the tab bar stays on one row */}
+        {activeTab === 'instructors' && user?.role === 'admin' && (
+          <FeedbackTab key={feedbackVersion} darkMode={darkMode} />
         )}
       </div>
     </div>
