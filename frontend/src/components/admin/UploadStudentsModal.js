@@ -2,7 +2,7 @@ import React from 'react';
 
 // Step one of adding students from the Teacher Dashboard: choose a CSV file.
 // The file is then checked and CsvImportPreviewModal shows what it will do.
-function UploadStudentsModal({ darkMode, showGroups, sendEmails, setSendEmails, uploading, fileInputRef, onFileSelected, onClose }) {
+function UploadStudentsModal({ darkMode, sendEmails, setSendEmails, uploading, fileInputRef, onFileSelected, onClose }) {
   const muted = darkMode ? '#a0a0a0' : '#666';
   return (
     <div style={{
@@ -30,7 +30,8 @@ function UploadStudentsModal({ darkMode, showGroups, sendEmails, setSendEmails, 
       }}>
         <h2 style={{ marginTop: 0, marginBottom: '10px' }}>Upload Students (CSV)</h2>
         <p style={{ marginTop: 0, fontSize: '0.9rem', color: muted }}>
-          One row per student, with these columns: <code>university_id, last_name, first_name, email{showGroups ? ', group_name' : ''}</code>.
+          One row per student, with these columns: <code>university_id, last_name, first_name, email</code>.
+          Add a <code>group_name</code> column if your students work in teams, and the groups are created for you.
           A class list exported from your learning management system usually works as it is.
         </p>
         <p style={{ fontSize: '0.85rem', color: darkMode ? '#888' : '#999' }}>

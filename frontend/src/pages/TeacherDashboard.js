@@ -849,7 +849,6 @@ function TeacherDashboard() {
         {showUploadStudents && (
           <UploadStudentsModal
             darkMode={darkMode}
-            showGroups={!!currentClass?.show_groups}
             sendEmails={sendEmailsOnUpload}
             setSendEmails={setSendEmailsOnUpload}
             uploading={uploading}
