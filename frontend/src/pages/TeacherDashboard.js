@@ -515,11 +515,36 @@ function TeacherDashboard() {
 
       {/* Help Modal */}
       {showHelp && (
-        <div className="modal-overlay" onClick={() => setShowHelp(false)}>
+        <div
+          onClick={() => setShowHelp(false)}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px'
+          }}
+        >
           <div
-            className={`modal ${darkMode ? 'dark' : ''}`}
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '700px', maxHeight: '85vh', overflow: 'auto' }}
+            style={{
+              background: darkMode ? '#1a1a1a' : '#fff',
+              color: darkMode ? '#e0e0e0' : '#2c3e50',
+              padding: '30px',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '700px',
+              maxHeight: '85vh',
+              overflow: 'auto',
+              border: darkMode ? '1px solid #333' : '1px solid #e0e0e0',
+              boxShadow: darkMode ? '0 20px 60px rgba(0,0,0,0.5)' : '0 20px 60px rgba(0,0,0,0.15)'
+            }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h2 style={{ margin: 0 }}>Teacher Dashboard Help</h2>
