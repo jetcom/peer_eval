@@ -17,6 +17,7 @@ const reminderScheduleRoutes = require('./routes/reminderSchedules');
 const activityLogRoutes = require('./routes/activityLogs');
 const paperReviewRoutes = require('./routes/paperReview');
 const feedbackRoutes = require('./routes/feedback');
+const tutorialRoutes = require('./routes/tutorials');
 const { initializeDatabase } = require('./database');
 const { startScheduler } = require('./services/reminderScheduler');
 
@@ -106,6 +107,7 @@ app.use('/api/reminder-schedules', reminderScheduleRoutes);
 app.use('/api/activity-logs', activityLogRoutes);
 app.use('/api/paper-review', paperReviewRoutes);
 app.use('/api/feedback', feedbackRoutes);
+app.use('/api/tutorials', tutorialRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

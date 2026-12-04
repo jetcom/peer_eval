@@ -1,0 +1,40 @@
+WEBVTT
+
+00:00:00.700 --> 00:00:09.450
+This video covers class settings: how students evaluate each other, when evaluations are due, and which rubric they use.
+
+00:00:09.901 --> 00:00:14.551
+Pick a class from the Current Class menu, then click Class Settings.
+
+00:00:18.693 --> 00:00:26.018
+Basic Info holds the class name, the time zone used for due dates, and the evaluation mode.
+
+00:00:26.468 --> 00:00:43.818
+There are two modes. Phase-based suits a long team project: students rate their teammates once per phase, with an optional final evaluation. Assignment-based ties evaluations to specific assignments, such as presentations or papers.
+
+00:00:44.269 --> 00:00:51.269
+In a phase-based class, the Schedule tab sets the number of phases and a due date for each one.
+
+00:00:51.720 --> 00:01:05.070
+Criteria is where you pick the rubric. The default template rates contribution, communication, reliability, quality of work and collaboration from one to five, with a written comment.
+
+00:01:05.521 --> 00:01:16.871
+Under Options you can require a minimum number of words in comments, accept late submissions for a set window, and ask students to evaluate themselves as well.
+
+00:01:17.322 --> 00:01:28.372
+Reminders are automatic. By default, students who have not finished get an email twenty-four hours before the deadline, and you get a summary of who was reminded.
+
+00:01:28.823 --> 00:01:31.698
+Save Changes applies your settings.
+
+00:01:32.149 --> 00:01:37.249
+An assignment-based class has an Assignments tab in place of Schedule.
+
+00:01:42.827 --> 00:01:54.877
+Add an assignment, give it a due date, and choose how it is evaluated: peer evaluation among teammates, audience evaluation of the groups presenting, or paper review.
+
+00:01:55.328 --> 00:02:01.103
+Existing assignments are listed below, each with its own rubric and due date.
+
+00:02:01.555 --> 00:02:10.355
+To write your own rubric, open Templates at the top of the dashboard, duplicate a system template, and edit its criteria.

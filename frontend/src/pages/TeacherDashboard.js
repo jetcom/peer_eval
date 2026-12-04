@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -15,6 +15,9 @@ import EditStudentModal from '../components/admin/EditStudentModal';
 import ClassRoster from '../components/admin/ClassRoster';
 import CsvImportPreviewModal from '../components/admin/CsvImportPreviewModal';
 import FeedbackModal from '../components/admin/FeedbackModal';
+import TutorialsModal from '../components/admin/TutorialsModal';
+import ClassSelector from '../components/admin/ClassSelector';
+import NewClassModal from '../components/admin/NewClassModal';
 function TeacherDashboard() {
   const { user, logout, mustChangePassword } = useAuth();
   const { darkMode, toggleDarkMode } = useTheme();
@@ -44,6 +47,12 @@ function TeacherDashboard() {
   const [uploading, setUploading] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showNewClass, setShowNewClass] = useState(false);
+  // Admins only: narrow the page to one instructor's classes ('' = everyone's)
+  const [viewAsInstructor, setViewAsInstructor] = useState('');
+  // The approval email links to /teacher?tutorials=1
+  const [searchParams] = useSearchParams();
+  const [showTutorials, setShowTutorials] = useState(() => searchParams.has('tutorials'));
   const [reportGroup, setReportGroup] = useState('all');
   const [showExtensionsModal, setShowExtensionsModal] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState(null);
@@ -135,6 +144,7 @@ function TeacherDashboard() {
     try {
       const res = await axios.post('/api/classes', newClass);
       setNewClass({ name: '', section: '', semester: '' });
+      setShowNewClass(false);
       setMessage({ type: 'success', text: 'Class created successfully' });
       fetchClasses();
       setSelectedClass(res.data.id);
@@ -296,6 +306,8 @@ function TeacherDashboard() {
       const res = await axios.post(`/api/classes/${selectedClass}/upload-students`, formData);
       setMessage(buildUploadMessage(res.data));
       fetchClassData();
+      // The import can turn on groups for the class and changes its student count
+      fetchClasses();
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.error || 'Failed to upload' });
     }
@@ -420,6 +432,26 @@ function TeacherDashboard() {
 
   const currentClass = classes.find(c => c.id === selectedClass);
 
+  // An admin's class list holds every instructor's classes. "View as" shows
+  // only the ones a chosen instructor would see, i.e. those they teach. The
+  // admin stays signed in as themselves throughout.
+  const isAdmin = user?.role === 'admin';
+  const instructorOptions = isAdmin
+    ? [...new Map(classes.filter(c => c.teacher_id).map(c => [String(c.teacher_id), c.teacher_name || c.teacher_email || `Instructor ${c.teacher_id}`])).entries()]
+        .sort((a, b) => a[1].localeCompare(b[1]))
+    : [];
+  const visibleClasses = isAdmin && viewAsInstructor
+    ? classes.filter(c => String(c.teacher_id) === viewAsInstructor)
+    : classes;
+
+  const handleViewAsChange = (instructorId) => {
+    setViewAsInstructor(instructorId);
+    const visible = instructorId ? classes.filter(c => String(c.teacher_id) === instructorId) : classes;
+    if (!visible.some(c => c.id === selectedClass)) {
+      setSelectedClass(visible.length > 0 ? visible[0].id : null);
+    }
+  };
+
   return (
     <div>
       {mustChangePassword && <ChangePasswordModal />}
@@ -433,12 +465,21 @@ function TeacherDashboard() {
           <button className="btn btn-secondary" onClick={() => setShowHelp(true)}>
             Help
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowTutorials(true)}>
+            Tutorials
+          </button>
           <button className="btn btn-secondary" onClick={() => setShowFeedback(true)}>
             Feedback
           </button>
           <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>
             View as Student
           </button>
+          {/* Admins reach this page through Teacher View on the Admin Dashboard */}
+          {user?.role === 'admin' && (
+            <button className="btn btn-secondary" onClick={() => navigate('/admin')}>
+              Admin View
+            </button>
+          )}
           <button className="btn btn-secondary" onClick={handleLogout}>
             Logout
           </button>
@@ -447,6 +488,23 @@ function TeacherDashboard() {
 
       {showFeedback && (
         <FeedbackModal darkMode={darkMode} onClose={() => setShowFeedback(false)} />
+      )}
+
+      {showNewClass && (
+        <NewClassModal
+          darkMode={darkMode}
+          newClass={newClass}
+          setNewClass={setNewClass}
+          onSubmit={handleCreateClass}
+          onClose={() => {
+            setShowNewClass(false);
+            setNewClass({ name: '', section: '', semester: '' });
+          }}
+        />
+      )}
+
+      {showTutorials && (
+        <TutorialsModal darkMode={darkMode} onClose={() => setShowTutorials(false)} />
       )}
 
       {/* Help Modal */}
@@ -468,12 +526,21 @@ function TeacherDashboard() {
             </div>
 
             <div style={{ lineHeight: '1.7' }}>
+              <p style={{ marginTop: 0 }}>
+                Prefer to watch?{' '}
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => { setShowHelp(false); setShowTutorials(true); }}
+                >
+                  Open the video tutorials
+                </button>
+              </p>
               <h3 style={{ color: '#3498db', marginTop: 0 }}>Getting Started</h3>
               <ol style={{ paddingLeft: '20px' }}>
-                <li><strong>Create a class</strong> using the form on this page</li>
+                <li><strong>Create a class</strong> with the <strong>+ New Class</strong> button at the top of this page</li>
                 <li><strong>Upload students</strong> via CSV (Students tab) or add them individually</li>
                 <li><strong>Set up evaluation templates</strong> (Templates tab) to define your rubric criteria</li>
-                <li><strong>Configure class settings</strong> (click Settings on your class) to assign templates and set due dates</li>
+                <li><strong>Configure class settings</strong> (choose the class, then click Class Settings) to assign templates and set due dates</li>
               </ol>
 
               <h3 style={{ color: '#3498db' }}>Inviting Students</h3>
@@ -485,7 +552,7 @@ function TeacherDashboard() {
 
               <h3 style={{ color: '#3498db' }}>Managing Assignments</h3>
               <ul style={{ paddingLeft: '20px' }}>
-                <li><strong>Create assignments:</strong> Click <strong>Settings</strong> on your class, go to the <strong>Assignments</strong> tab, and add assignments with evaluation types and due dates</li>
+                <li><strong>Create assignments:</strong> Click <strong>Class Settings</strong>, go to the <strong>Assignments</strong> tab, and add assignments with evaluation types and due dates</li>
                 <li><strong>Delete assignments:</strong> In Settings &gt; Assignments, click the <strong>Delete</strong> button on any assignment</li>
                 <li><strong>Assign rubric/template:</strong> When creating an assignment, each eval type has a <strong>template dropdown</strong> to select which rubric to use. You can also set a class-wide default in Settings &gt; Templates</li>
               </ul>
@@ -544,124 +611,51 @@ function TeacherDashboard() {
           <TemplatesTab darkMode={darkMode} />
         ) : (
           <>
-        <div className="admin-grid">
-          {/* Create Class */}
-          <div className="card">
-            <h2>Create Class</h2>
-            <form onSubmit={handleCreateClass}>
-              <div className="form-group">
-                <label>Class Name</label>
-                <input
-                  type="text"
-                  value={newClass.name}
-                  onChange={(e) => setNewClass({ ...newClass, name: e.target.value })}
-                  required
-                  placeholder="e.g., Software Engineering"
-                />
-              </div>
-              <div className="form-group">
-                <label>Section (optional)</label>
-                <input
-                  type="text"
-                  value={newClass.section}
-                  onChange={(e) => setNewClass({ ...newClass, section: e.target.value })}
-                  placeholder="e.g., 001"
-                />
-              </div>
-              <div className="form-group">
-                <label>Semester (optional)</label>
-                <input
-                  type="text"
-                  value={newClass.semester}
-                  onChange={(e) => setNewClass({ ...newClass, semester: e.target.value })}
-                  placeholder="e.g., Fall 2024"
-                />
-              </div>
-              <button type="submit" className="btn btn-primary">Create Class</button>
-            </form>
+        {isAdmin && instructorOptions.length > 0 && (
+          <div className="card" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <label htmlFor="view-as-instructor" style={{ fontWeight: 600 }}>View as instructor</label>
+            <select
+              id="view-as-instructor"
+              value={viewAsInstructor}
+              onChange={(e) => handleViewAsChange(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '6px', minWidth: '220px' }}
+            >
+              <option value="">All instructors (admin view)</option>
+              {instructorOptions.map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+            <span style={{ fontSize: '0.85rem', color: darkMode ? '#a0a0a0' : '#666' }}>
+              {viewAsInstructor
+                ? 'Showing only the classes this instructor sees. You are still signed in as yourself.'
+                : 'Pick an instructor to see only their classes.'}
+            </span>
           </div>
+        )}
 
-          {/* Class List */}
+        <ClassSelector
+          darkMode={darkMode}
+          classes={visibleClasses}
+          showInstructor={isAdmin && !viewAsInstructor}
+          selectedClass={selectedClass ? String(selectedClass) : ''}
+          setSelectedClass={(id) => setSelectedClass(Number(id))}
+          onEditClass={handleEditClass}
+          onCreateClass={() => setShowNewClass(true)}
+          onDeleteClass={(c) => handleDeleteClass(c.id)}
+        />
+
+        {visibleClasses.length === 0 && (
           <div className="card">
-            <h2>Your Classes</h2>
-            {classes.length === 0 ? (
-              <p>No classes yet. Create one to get started.</p>
-            ) : (
-              <>
-                {/* Desktop table view */}
-                <table className="desktop-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Section</th>
-                      <th>Students</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {classes.map(c => (
-                      <tr key={c.id} style={{ background: selectedClass === c.id ? (darkMode ? '#1a3a6e' : '#e8f4fc') : 'transparent' }}>
-                        <td>
-                          <button
-                            onClick={() => setSelectedClass(c.id)}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontWeight: selectedClass === c.id ? 'bold' : 'normal' }}
-                          >
-                            {c.name}
-                          </button>
-                        </td>
-                        <td>{c.section || '-'}</td>
-                        <td>{c.student_count}</td>
-                        <td>
-                          <button className="btn btn-secondary btn-sm" style={{ marginRight: '0.5rem' }} onClick={() => handleEditClass(c)}>
-                            Settings
-                          </button>
-                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteClass(c.id)}>
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* Mobile card view */}
-                <div className="mobile-card-list">
-                  {classes.map(c => (
-                    <div
-                      key={c.id}
-                      className="mobile-card"
-                      style={{
-                        background: selectedClass === c.id ? (darkMode ? '#1a3a6e' : '#e8f4fc') : undefined,
-                        borderColor: selectedClass === c.id ? '#3498db' : undefined
-                      }}
-                      onClick={() => setSelectedClass(c.id)}
-                    >
-                      <div className="mobile-card-header" style={{ fontWeight: selectedClass === c.id ? 'bold' : 'normal' }}>
-                        {c.name}
-                      </div>
-                      <div className="mobile-card-row">
-                        <span className="mobile-card-label">Section</span>
-                        <span className="mobile-card-value">{c.section || '-'}</span>
-                      </div>
-                      <div className="mobile-card-row">
-                        <span className="mobile-card-label">Students</span>
-                        <span className="mobile-card-value">{c.student_count}</span>
-                      </div>
-                      <div className="mobile-card-actions" onClick={(e) => e.stopPropagation()}>
-                        <button className="btn btn-secondary btn-sm" style={{ marginRight: '0.5rem' }} onClick={() => handleEditClass(c)}>
-                          Settings
-                        </button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteClass(c.id)}>
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
+            <h2>Welcome to PeerEval</h2>
+            <p>You have no classes yet. Click <strong>+ New Class</strong> above to create your first one.</p>
+            <p>
+              New here?{' '}
+              <button className="btn btn-primary btn-sm" onClick={() => setShowTutorials(true)}>
+                Watch the video tutorials
+              </button>
+            </p>
           </div>
-        </div>
+        )}
 
         {selectedClass && currentClass && (
           <>

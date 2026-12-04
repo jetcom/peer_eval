@@ -760,6 +760,8 @@ router.delete('/:id', authenticateToken, requireTeacherOrAdmin, async (req, res)
       prisma.groupMember.deleteMany({
         where: { group: { classId: id } }
       }),
+      // Reminder schedules do not cascade, and every class gets one by default
+      prisma.reminderSchedule.deleteMany({ where: { classId: id } }),
       prisma.class.delete({ where: { id } })
     ]);
 

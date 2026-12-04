@@ -787,6 +787,9 @@ function AdminDashboard() {
           <button className="btn btn-secondary" onClick={() => setShowFeedback(true)}>
             Feedback
           </button>
+          <button className="btn btn-secondary" onClick={() => navigate('/teacher')}>
+            Teacher View
+          </button>
           <button className="btn btn-secondary" onClick={() => navigate('/dashboard')}>
             Student View
           </button>
