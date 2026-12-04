@@ -3,32 +3,32 @@ WEBVTT
 00:00:00.702 --> 00:00:08.102
 Welcome to PeerEval. In this video you will create your first class and add your students and their teams.
 
-00:00:08.553 --> 00:00:16.653
+00:00:08.552 --> 00:00:16.652
 This is the Teacher Dashboard. Click New Class, then give the class a name and, if you like, a section and a semester.
 
-00:00:19.551 --> 00:00:26.576
+00:00:19.540 --> 00:00:26.565
 Click Create Class. The new class becomes the current class, and the tabs below now belong to it.
 
-00:00:27.027 --> 00:00:30.802
-Next, add your students. Open the Students tab.
+00:00:27.016 --> 00:00:32.616
+Next, add your students. Open the Students tab, and click Upload CSV.
 
-00:00:31.254 --> 00:00:46.229
+00:00:33.413 --> 00:00:48.388
 The quickest way is a CSV file with one row per student: ID, last name, first name, email and a group name. A class list exported from your learning management system usually works as it is.
 
-00:00:46.680 --> 00:00:56.730
+00:00:48.840 --> 00:00:58.890
 Leave this box checked to email every student their sign-in details as soon as they are added. Here we will turn it off and send the invitations later.
 
-00:00:57.181 --> 00:01:06.606
+00:00:59.342 --> 00:01:08.767
 Choose your file. Before anything is saved, PeerEval shows you what it found: the students, and the teams it read from the group column.
 
-00:01:07.057 --> 00:01:10.082
+00:01:09.220 --> 00:01:12.245
 If it looks right, confirm the import.
 
-00:01:10.533 --> 00:01:17.808
+00:01:12.697 --> 00:01:19.972
 The roster is in. Students who were not emailed can be invited at any time with Send All Invites.
 
-00:01:18.260 --> 00:01:26.235
+00:01:20.423 --> 00:01:28.398
 The Groups tab shows the teams. In a peer evaluation, each student rates the other members of their own group.
 
-00:01:26.687 --> 00:01:33.762
+00:01:28.850 --> 00:01:35.925
 Your class is ready. The next video shows how to choose what students evaluate, and when it is due.

@@ -26,6 +26,8 @@ function ClassRoster({
   onBulkRemove,
   onBulkResetPasswords,
   onSendAllInvites,
+  headerActions,
+  emptyMessage = 'No students enrolled yet.',
   resetKey
 }) {
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -171,6 +173,7 @@ function ClassRoster({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '15px' }}>
         <h2 style={{ margin: 0 }}>{title} ({students.length})</h2>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {headerActions}
           {onBulkResetPasswords && neverLoggedInCount > 0 && (
             <button
               className="btn btn-secondary"
@@ -195,7 +198,7 @@ function ClassRoster({
       </div>
 
       {students.length === 0 ? (
-        <p>No students enrolled yet.</p>
+        <p>{emptyMessage}</p>
       ) : (
         <>
           <input

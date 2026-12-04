@@ -18,6 +18,8 @@ import FeedbackModal from '../components/admin/FeedbackModal';
 import TutorialsModal from '../components/admin/TutorialsModal';
 import ClassSelector from '../components/admin/ClassSelector';
 import NewClassModal from '../components/admin/NewClassModal';
+import UploadStudentsModal from '../components/admin/UploadStudentsModal';
+import NewGroupModal from '../components/admin/NewGroupModal';
 function TeacherDashboard() {
   const { user, logout, mustChangePassword } = useAuth();
   const { darkMode, toggleDarkMode } = useTheme();
@@ -48,6 +50,8 @@ function TeacherDashboard() {
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showNewClass, setShowNewClass] = useState(false);
+  const [showUploadStudents, setShowUploadStudents] = useState(false);
+  const [showNewGroup, setShowNewGroup] = useState(false);
   // Admins only: narrow the page to one instructor's classes ('' = everyone's)
   const [viewAsInstructor, setViewAsInstructor] = useState('');
   // The approval email links to /teacher?tutorials=1
@@ -245,6 +249,7 @@ function TeacherDashboard() {
     try {
       await axios.post('/api/groups', { ...newGroup, class_id: selectedClass });
       setNewGroup({ name: '' });
+      setShowNewGroup(false);
       setMessage({ type: 'success', text: 'Group created successfully' });
       fetchClassData();
     } catch (err) {
@@ -289,6 +294,7 @@ function TeacherDashboard() {
       const res = await axios.post(`/api/classes/${selectedClass}/upload-students`, formData);
       setPendingCsvFile(file);
       setCsvPreview(res.data);
+      setShowUploadStudents(false); // the preview modal takes over
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.error || 'Failed to read CSV' });
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -677,10 +683,16 @@ function TeacherDashboard() {
                   </button>
                 )}
                 <button
-                  className={`tab ${activeTab === 'students' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('students')}
+                  className={`tab ${activeTab === 'reports' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('reports')}
                 >
-                  Students ({students.length})
+                  Reports
+                </button>
+                <button
+                  className={`tab ${activeTab === 'evaluators' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('evaluators')}
+                >
+                  Evaluators
                 </button>
                 {!!currentClass?.show_groups && (
                   <button
@@ -691,16 +703,10 @@ function TeacherDashboard() {
                   </button>
                 )}
                 <button
-                  className={`tab ${activeTab === 'evaluators' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('evaluators')}
+                  className={`tab ${activeTab === 'students' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('students')}
                 >
-                  Evaluators
-                </button>
-                <button
-                  className={`tab ${activeTab === 'reports' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('reports')}
-                >
-                  Reports
+                  Students ({students.length})
                 </button>
               </div>
             </div>
@@ -729,85 +735,67 @@ function TeacherDashboard() {
             )}
 
             {activeTab === 'students' && (
-              <div className="admin-grid">
-                <div className="card">
-                  <h2>Upload Students (CSV)</h2>
-                  <p style={{ fontSize: '0.9rem', color: darkMode ? '#a0a0a0' : '#666' }}>
-                    CSV columns: university_id, last_name, first_name, email{currentClass?.show_groups ? ', group_name' : ''}
-                  </p>
-                  <p style={{ fontSize: '0.85rem', color: darkMode ? '#888' : '#999', marginTop: '4px' }}>
-                    Lines can start/end with #. Password = university_id or auto-generated.
-                  </p>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '12px 0', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={sendEmailsOnUpload}
-                      onChange={(e) => setSendEmailsOnUpload(e.target.checked)}
-                      style={{ width: 'auto' }}
-                    />
-                    <span style={{ fontSize: '0.9rem' }}>Send notification emails to uploaded students</span>
-                  </label>
-                  <label className="file-upload" style={uploading ? { opacity: 0.6, pointerEvents: 'none' } : {}}>
-                    <input type="file" accept=".csv" ref={fileInputRef} onChange={handleFileSelected} disabled={uploading} />
-                    <p>{uploading ? 'Uploading...' : 'Click to upload CSV file'}</p>
-                  </label>
-                </div>
-
-                <ClassRoster
-                  darkMode={darkMode}
-                  students={students}
-                  groups={groups}
-                  showGroups={!!currentClass?.show_groups}
-                  splitNameColumns
-                  onEditStudent={handleEditStudent}
-                  onSendInvite={handleSendInvite}
-                  onResetPassword={handleResetPassword}
-                  onRemoveStudent={handleRemoveStudent}
-                  onAddToGroup={handleAddToGroup}
-                  onBulkRemove={handleBulkRemove}
-                  onBulkResetPasswords={handleBulkResetPasswords}
-                  onSendAllInvites={handleSendAllInvites}
-                  resetKey={selectedClass}
-                />
-              </div>
+              <ClassRoster
+                darkMode={darkMode}
+                students={students}
+                groups={groups}
+                showGroups={!!currentClass?.show_groups}
+                splitNameColumns
+                onEditStudent={handleEditStudent}
+                onSendInvite={handleSendInvite}
+                onResetPassword={handleResetPassword}
+                onRemoveStudent={handleRemoveStudent}
+                onAddToGroup={handleAddToGroup}
+                onBulkRemove={handleBulkRemove}
+                onBulkResetPasswords={handleBulkResetPasswords}
+                onSendAllInvites={handleSendAllInvites}
+                headerActions={
+                  <button
+                    className={students.length === 0 ? 'btn btn-primary' : 'btn btn-secondary'}
+                    onClick={() => setShowUploadStudents(true)}
+                    style={{ fontSize: '0.85rem', padding: '8px 16px' }}
+                  >
+                    Upload CSV
+                  </button>
+                }
+                emptyMessage="No students yet. Click Upload CSV to add your class list."
+                resetKey={selectedClass}
+              />
             )}
 
             {!!currentClass?.show_groups && activeTab === 'groups' && (
-              <div className="admin-grid">
-                <div className="card">
-                  <h2>Create Group</h2>
-                  <form onSubmit={handleCreateGroup}>
-                    <div className="form-group">
-                      <label>Group Name</label>
-                      <input
-                        type="text"
-                        value={newGroup.name}
-                        onChange={(e) => setNewGroup({ ...newGroup, name: e.target.value })}
-                        required
-                        placeholder="e.g., Team Alpha"
-                      />
-                    </div>
-                    <button type="submit" className="btn btn-primary">Create Group</button>
-                  </form>
+              <div className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '15px' }}>
+                  <h2 style={{ margin: 0 }}>Groups ({groups.length})</h2>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => setShowNewGroup(true)}
+                    style={{ fontSize: '0.85rem', padding: '8px 16px' }}
+                  >
+                    + New Group
+                  </button>
                 </div>
-
-                <div className="card">
-                  <h2>Groups</h2>
-                  {groups.length === 0 ? (
-                    <p>No groups created yet.</p>
-                  ) : (
-                    <div>
-                      {groups.map(group => (
-                        <div key={group.id} style={{ marginBottom: '20px', padding: '15px', background: darkMode ? '#16213e' : '#f8f9fa', borderRadius: '8px' }}>
-                          <h3 style={{ margin: '0 0 10px 0' }}>{group.name}</h3>
-                          <p style={{ fontSize: '0.9rem', color: darkMode ? '#a0a0a0' : '#666' }}>
-                            {group.member_count || 0} members
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                {groups.length === 0 ? (
+                  <p>No groups yet. They are created when a CSV upload has a group column, or with + New Group.</p>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '12px' }}>
+                    {groups.map(group => (
+                      <div key={group.id} style={{ padding: '15px', background: darkMode ? '#16213e' : '#f8f9fa', borderRadius: '8px' }}>
+                        <h3 style={{ margin: '0 0 4px 0' }}>{group.name}</h3>
+                        <p style={{ margin: 0, fontSize: '0.85rem', color: darkMode ? '#a0a0a0' : '#666' }}>
+                          {group.member_count ?? group.members?.length ?? 0} members
+                        </p>
+                        {group.members?.length > 0 && (
+                          <ul style={{ margin: '8px 0 0', paddingLeft: '18px', fontSize: '0.9rem', lineHeight: 1.5 }}>
+                            {group.members.map(m => (
+                              <li key={m.id}>{m.last_name}, {m.first_name}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -855,6 +843,32 @@ function TeacherDashboard() {
             setEditingClass={setEditingClass}
             onSubmit={handleUpdateClass}
             onClose={() => setEditingClass(null)}
+          />
+        )}
+
+        {showUploadStudents && (
+          <UploadStudentsModal
+            darkMode={darkMode}
+            showGroups={!!currentClass?.show_groups}
+            sendEmails={sendEmailsOnUpload}
+            setSendEmails={setSendEmailsOnUpload}
+            uploading={uploading}
+            fileInputRef={fileInputRef}
+            onFileSelected={handleFileSelected}
+            onClose={() => setShowUploadStudents(false)}
+          />
+        )}
+
+        {showNewGroup && (
+          <NewGroupModal
+            darkMode={darkMode}
+            newGroup={newGroup}
+            setNewGroup={setNewGroup}
+            onSubmit={handleCreateGroup}
+            onClose={() => {
+              setShowNewGroup(false);
+              setNewGroup({ name: '' });
+            }}
           />
         )}
 
