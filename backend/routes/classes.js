@@ -547,7 +547,9 @@ router.post('/', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
                       evalTypeStr === 'paper_review' ? 'Paper Review' : evalTypeStr,
                 evalType: evalTypeStr,
                 targetType: evalTypeStr === 'audience' ? 'group' : 'individual',
-                includeSelf: evalTypeStr === 'self' ? 1 : 0
+                // Peer evaluations include the student themself when the
+                // class asks for self-evaluation
+                includeSelf: evalTypeStr === 'self' || (evalTypeStr === 'peer' && include_self_eval) ? 1 : 0
               }
             });
 
@@ -686,7 +688,8 @@ router.put('/:id', authenticateToken, requireTeacherOrAdmin, async (req, res) =>
         evaluationMode: evaluation_mode || 'phases',
         allowLate: allow_late !== undefined ? allow_late : 1,
         lateWindowHours: late_window_hours || 48,
-        includeSelfEval: include_self_eval || 0,
+        // Left as it is when the request doesn't mention it
+        includeSelfEval: include_self_eval === undefined ? undefined : (include_self_eval ? 1 : 0),
         showGroups: show_groups !== undefined ? show_groups : 0,
         peerTemplateId: peer_template_id || null,
         audienceTemplateId: audience_template_id || null,
@@ -694,6 +697,16 @@ router.put('/:id', authenticateToken, requireTeacherOrAdmin, async (req, res) =>
         paperReviewTemplateId: paper_review_template_id || null
       }
     });
+
+    // Assignment-based classes keep the setting on each peer evaluation.
+    // Only an actual change is carried over, so saving other settings
+    // never alters who students evaluate.
+    if (include_self_eval !== undefined && (include_self_eval ? 1 : 0) !== existingClass.includeSelfEval) {
+      await prisma.assignmentEvalType.updateMany({
+        where: { evalType: 'peer', assignment: { classId: id } },
+        data: { includeSelf: include_self_eval ? 1 : 0 }
+      });
+    }
 
     // Update phase due dates
     if (phase_due_dates && typeof phase_due_dates === 'object') {

@@ -139,7 +139,7 @@ router.get('/needs-nudge/:classId', authenticateToken, requireTeacher, async (re
     // Get class info
     const classInfo = await prisma.class.findUnique({
       where: { id: classId },
-      select: { id: true, teacherId: true }
+      select: { id: true, teacherId: true, includeSelfEval: true }
     });
 
     if (!classInfo) {
@@ -241,9 +241,11 @@ router.get('/needs-nudge/:classId', authenticateToken, requireTeacher, async (re
         const membership = groupMembers.find(gm => gm.userId === student.id);
         if (!membership) continue;
 
+        // Everyone the student evaluates: the group, and themself when
+        // the class includes self-evaluation
         const teammateIds = membership.group.members
           .map(m => m.user.id)
-          .filter(id => id !== student.id);
+          .filter(id => classInfo.includeSelfEval === 1 || id !== student.id);
 
         if (teammateIds.length === 0) continue;
 

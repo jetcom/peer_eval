@@ -178,30 +178,12 @@ function CriteriaStep({ darkMode, classData, updateClassData, templates }) {
           Include Self-Evaluation
         </label>
         <p style={{
-          margin: '0 0 15px',
+          margin: 0,
           fontSize: '0.85rem',
           color: darkMode ? '#888' : '#888'
         }}>
           Students will also evaluate themselves using the same criteria
         </p>
-
-        {classData.include_self_eval && (
-          <div className="form-group" style={{ margin: 0 }}>
-            <label>Self-Evaluation Template (optional)</label>
-            <select
-              value={classData.self_template_id || ''}
-              onChange={(e) => updateClassData({ self_template_id: e.target.value ? parseInt(e.target.value) : null })}
-              style={{ maxWidth: '400px' }}
-            >
-              <option value="">-- Use same as peer evaluation --</option>
-              {individualTemplates.map(t => (
-                <option key={t.id} value={t.id}>
-                  {t.name} {t.is_system ? '(System)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
       </div>
 
       {/* Paper Review (only for assignment-based) */}

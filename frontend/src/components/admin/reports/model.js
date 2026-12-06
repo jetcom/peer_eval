@@ -16,6 +16,8 @@
  * raw average; rounds that mix scales display the fraction as a percent.
  */
 
+import { includesSelf } from '../../../utils/evalTargets';
+
 export const TYPE_LABELS = { audience: 'Audience', peer: 'Peer', self: 'Self', final: 'Final' };
 export const typeLabel = (type) => TYPE_LABELS[type] || type;
 
@@ -70,6 +72,8 @@ function fromPhases(classData, classId, studentIds, evaluations, finalComments) 
   const numPhases = classData?.num_phases || 3;
   // Phase evaluations always need a comment; the class may ask for more words
   const minWords = Math.max(1, classData?.min_comment_words || 0);
+  // Whether students also evaluate themselves is a class setting
+  const includeSelf = includesSelf(classData);
   const rounds = Array.from({ length: numPhases }, (_, i) => finishRound({
     id: `phase-${i + 1}`,
     label: `Phase ${i + 1}`,
@@ -78,7 +82,7 @@ function fromPhases(classData, classId, studentIds, evaluations, finalComments) 
     multi: false,
     type: 'peer',
     target: 'individual',
-    include_self: true,
+    include_self: includeSelf,
     min_words: minWords,
     criteria: [...PHASE_CRITERIA, PHASE_SCORE_CRITERION],
     points: false,
@@ -93,7 +97,7 @@ function fromPhases(classData, classId, studentIds, evaluations, finalComments) 
       multi: false,
       type: 'final',
       target: 'individual',
-      include_self: true,
+      include_self: includeSelf,
       min_words: minWords,
       criteria: [],
       points: true,

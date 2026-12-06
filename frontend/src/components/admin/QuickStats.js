@@ -1,4 +1,5 @@
 import React from 'react';
+import { includesSelf, targetIdsIn, submittedFor } from '../../utils/evalTargets';
 function QuickStats({
   selectedClass,
   classes,
@@ -17,6 +18,8 @@ function QuickStats({
   const currentClass = classes.find(c => c.id.toString() === selectedClass);
   const showGroups = !!currentClass?.show_groups;
   const isAssignmentMode = currentClass?.evaluation_mode === 'assignments';
+  // Phase classes: whether students also evaluate themselves
+  const selfIncluded = includesSelf(currentClass);
 
   // Filter to students only
   const studentsOnly = classStudents.filter(s => s.role === 'student');
@@ -90,13 +93,14 @@ function QuickStats({
 
       studentsOnly.forEach(student => {
         const group = classGroups.find(g => g.members?.some(m => m.id === student.id));
-        const expectedPerPhase = group?.members?.filter(m => m.role === 'student').length || 0;
+        const targetIds = targetIdsIn(group, student.id, selfIncluded);
+        const expectedPerPhase = targetIds.size;
 
         for (let phase = 1; phase <= numPhases; phase++) {
           totalExpected += expectedPerPhase;
-          const submitted = classEvaluations.filter(
-            e => e.evaluator_id === student.id && e.phase === phase
-          ).length;
+          const submitted = submittedFor(
+            classEvaluations.filter(e => e.phase === phase), student.id, targetIds
+          );
           if (submitted >= expectedPerPhase && expectedPerPhase > 0) {
             totalComplete += expectedPerPhase;
           }
@@ -104,9 +108,7 @@ function QuickStats({
 
         if (hasFinalEvaluation) {
           totalExpected += expectedPerPhase;
-          const finalSubmitted = classFinalComments.filter(
-            fc => fc.evaluator_id === student.id
-          ).length;
+          const finalSubmitted = submittedFor(classFinalComments, student.id, targetIds);
           if (finalSubmitted >= expectedPerPhase && expectedPerPhase > 0) {
             totalComplete += expectedPerPhase;
           }
@@ -180,12 +182,13 @@ function QuickStats({
 
       studentsOnly.forEach(student => {
         const group = classGroups.find(g => g.members?.some(m => m.id === student.id));
-        const expectedPerPhase = group?.members?.filter(m => m.role === 'student').length || 0;
+        const targetIds = targetIdsIn(group, student.id, selfIncluded);
+        const expectedPerPhase = targetIds.size;
 
         for (let phase = 1; phase <= numPhases; phase++) {
-          const submitted = classEvaluations.filter(
-            e => e.evaluator_id === student.id && e.phase === phase
-          ).length;
+          const submitted = submittedFor(
+            classEvaluations.filter(e => e.phase === phase), student.id, targetIds
+          );
           if (submitted < expectedPerPhase) {
             incomplete++;
             break;

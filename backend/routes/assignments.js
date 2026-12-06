@@ -156,6 +156,16 @@ router.post('/', authenticateToken, manageNewAssignment, async (req, res) => {
       return res.status(403).json({ error: 'Permission denied' });
     }
 
+    // Peer evaluations follow the class's self-evaluation setting unless
+    // the request says otherwise
+    const classSettings = await prisma.class.findUnique({
+      where: { id: parseInt(class_id) },
+      select: { includeSelfEval: true }
+    });
+    const includesSelf = (et) => (et.include_self !== undefined
+      ? !!et.include_self
+      : et.eval_type === 'peer' && classSettings?.includeSelfEval === 1);
+
     const assignment = await prisma.assignment.create({
       data: {
         classId: class_id,
@@ -169,7 +179,7 @@ router.post('/', authenticateToken, manageNewAssignment, async (req, res) => {
             name: et.name,
             targetType: et.target_type || 'individual',
             weight: et.weight || 1.0,
-            includeSelf: et.include_self ? 1 : 0,
+            includeSelf: includesSelf(et) ? 1 : 0,
             isRequired: et.is_required !== false ? 1 : 0,
             minCompletion: et.min_completion || null,
             requireComments: et.require_comments ? 1 : 0,

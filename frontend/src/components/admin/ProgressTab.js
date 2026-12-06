@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import axios from 'axios';
 import PaperReviewManager from '../PaperReviewManager';
+import { includesSelf, targetIdsIn, submittedFor } from '../../utils/evalTargets';
 function ProgressTab({
   darkMode,
   selectedClass,
@@ -67,41 +68,26 @@ function ProgressTab({
     return classGroups.find(g => g.members?.some(m => m.id === studentId));
   };
 
-  // Calculate how many teammates each student should evaluate (including self)
-  const getExpectedEvaluations = (studentId) => {
-    const group = getStudentGroup(studentId);
-    if (!group || !group.members) return 0;
-    // Evaluate all group members including self
-    return group.members.filter(m => m.role === 'student').length;
+  // Who each student should evaluate: their group, with or without
+  // themselves depending on the class's self-evaluation setting
+  const selfIncluded = includesSelf(selectedClassData);
+  const getTargetIds = (studentId) => targetIdsIn(getStudentGroup(studentId), studentId, selfIncluded);
+
+  const statusFor = (rows, studentId) => {
+    const targetIds = getTargetIds(studentId);
+    if (targetIds.size === 0) return 'no-group';
+    const submitted = submittedFor(rows, studentId, targetIds);
+    if (submitted === 0) return 'not-started';
+    if (submitted < targetIds.size) return 'partial';
+    return 'complete';
   };
 
   // Check if a student has completed a phase
-  const getStudentPhaseStatus = (studentId, phase) => {
-    const expected = getExpectedEvaluations(studentId);
-    if (expected === 0) return 'no-group';
-
-    const submitted = classEvaluations.filter(
-      e => e.evaluator_id === studentId && e.phase === phase
-    ).length;
-
-    if (submitted === 0) return 'not-started';
-    if (submitted < expected) return 'partial';
-    return 'complete';
-  };
+  const getStudentPhaseStatus = (studentId, phase) =>
+    statusFor(classEvaluations.filter(e => e.phase === phase), studentId);
 
   // Check final evaluation status
-  const getStudentFinalStatus = (studentId) => {
-    const expected = getExpectedEvaluations(studentId);
-    if (expected === 0) return 'no-group';
-
-    const submitted = classFinalComments.filter(
-      fc => fc.evaluator_id === studentId
-    ).length;
-
-    if (submitted === 0) return 'not-started';
-    if (submitted < expected) return 'partial';
-    return 'complete';
-  };
+  const getStudentFinalStatus = (studentId) => statusFor(classFinalComments, studentId);
 
   // Calculate phase completion stats
   const getPhaseStats = (phase) => {
@@ -912,7 +898,7 @@ function ProgressTab({
                           let bgColor;
                           let symbol = '';
 
-                          if (!sameGroup) {
+                          if (!sameGroup || (!selfIncluded && evaluator.id === evaluatee.id)) {
                             bgColor = darkMode ? '#3d3d3d' : '#ddd';
                             symbol = '';
                           } else if (hasEvaluated(evaluator.id, evaluatee.id, heatmapPhase)) {
