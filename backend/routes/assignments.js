@@ -15,6 +15,23 @@ const {
 } = require('../utils/s3');
 const { isPastDueDate } = require('../utils/dateUtils');
 const audience = require('../services/audienceService');
+const {
+  canManageClass, resolveStudentId, classIdOfAssignment, classIdOfEvalType,
+  requireClassManager, requireClassMember
+} = require('../middleware/classAccess');
+
+// Access checks: students and instructors of the class may read it; only its
+// instructors (and admins) may change it or read everyone's evaluations
+const classParam = (req) => parseInt(req.params.classId);
+const viewClass = requireClassMember(classParam);
+const manageClass = requireClassManager(classParam);
+const viewAssignment = requireClassMember((req) => classIdOfAssignment(parseInt(req.params.id)));
+const manageAssignment = requireClassManager((req) => classIdOfAssignment(parseInt(req.params.id)));
+const manageNewAssignment = requireClassManager((req) => parseInt(req.body?.class_id));
+const viewEvalType = requireClassMember((req) => classIdOfEvalType(parseInt(req.params.evalTypeId)));
+const manageEvalType = requireClassManager((req) => classIdOfEvalType(parseInt(req.params.evalTypeId)));
+// Whether the user manages the class an assignment evaluation belongs to
+const managesEvalType = async (user, evalTypeId) => canManageClass(user, await classIdOfEvalType(evalTypeId));
 
 const isTeacherOrAdmin = (req) => req.user.role === 'admin' || req.user.role === 'teacher';
 
@@ -91,7 +108,7 @@ const formatAssignment = (a) => ({
 });
 
 // Get all assignments for a class
-router.get('/class/:classId', authenticateToken, async (req, res) => {
+router.get('/class/:classId', authenticateToken, viewClass, async (req, res) => {
   try {
     const classId = parseInt(req.params.classId);
 
@@ -109,7 +126,7 @@ router.get('/class/:classId', authenticateToken, async (req, res) => {
 });
 
 // Get a single assignment with full details
-router.get('/:id', authenticateToken, async (req, res) => {
+router.get('/:id', authenticateToken, viewAssignment, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
 
@@ -130,7 +147,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
 });
 
 // Create a new assignment
-router.post('/', authenticateToken, async (req, res) => {
+router.post('/', authenticateToken, manageNewAssignment, async (req, res) => {
   try {
     const { class_id, name, description, order_index, due_date, eval_types } = req.body;
 
@@ -196,7 +213,7 @@ router.post('/', authenticateToken, async (req, res) => {
 });
 
 // Update an assignment
-router.put('/:id', authenticateToken, async (req, res) => {
+router.put('/:id', authenticateToken, manageAssignment, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const { name, description, order_index, due_date } = req.body;
@@ -225,7 +242,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
 });
 
 // Delete an assignment
-router.delete('/:id', authenticateToken, async (req, res) => {
+router.delete('/:id', authenticateToken, manageAssignment, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
 
@@ -243,7 +260,7 @@ router.delete('/:id', authenticateToken, async (req, res) => {
 });
 
 // Apply a template to an existing eval type (replaces criteria)
-router.put('/eval-type/:evalTypeId/apply-template', authenticateToken, async (req, res) => {
+router.put('/eval-type/:evalTypeId/apply-template', authenticateToken, manageEvalType, async (req, res) => {
   try {
     const evalTypeId = parseInt(req.params.evalTypeId);
     const { template_id } = req.body;
@@ -301,7 +318,7 @@ router.put('/eval-type/:evalTypeId/apply-template', authenticateToken, async (re
 });
 
 // Update an eval type's settings (due date, late policy, audience options)
-router.put('/eval-type/:evalTypeId', authenticateToken, async (req, res) => {
+router.put('/eval-type/:evalTypeId', authenticateToken, manageEvalType, async (req, res) => {
   try {
     if (!isTeacherOrAdmin(req)) {
       return res.status(403).json({ error: 'Permission denied' });
@@ -368,7 +385,7 @@ router.put('/eval-type/:evalTypeId', authenticateToken, async (req, res) => {
 });
 
 // Presentation schedule for an audience eval type (teacher view)
-router.get('/eval-type/:evalTypeId/schedule', authenticateToken, async (req, res) => {
+router.get('/eval-type/:evalTypeId/schedule', authenticateToken, manageEvalType, async (req, res) => {
   try {
     if (!isTeacherOrAdmin(req)) {
       return res.status(403).json({ error: 'Permission denied' });
@@ -385,7 +402,7 @@ router.get('/eval-type/:evalTypeId/schedule', authenticateToken, async (req, res
 });
 
 // Save the presentation schedule: [{ group_id | user_id, presentation_date }]
-router.put('/eval-type/:evalTypeId/schedule', authenticateToken, async (req, res) => {
+router.put('/eval-type/:evalTypeId/schedule', authenticateToken, manageEvalType, async (req, res) => {
   try {
     if (!isTeacherOrAdmin(req)) {
       return res.status(403).json({ error: 'Permission denied' });
@@ -416,7 +433,7 @@ router.put('/eval-type/:evalTypeId/schedule', authenticateToken, async (req, res
 // Excuse students from evaluating given presenters (they were absent).
 // Body: { excusals: [{ group_id | user_id (the presenter), student_ids: [...] }] }
 // Each listed presenter's excused list is replaced in full.
-router.put('/eval-type/:evalTypeId/excusals', authenticateToken, async (req, res) => {
+router.put('/eval-type/:evalTypeId/excusals', authenticateToken, manageEvalType, async (req, res) => {
   try {
     if (!isTeacherOrAdmin(req)) {
       return res.status(403).json({ error: 'Permission denied' });
@@ -441,7 +458,7 @@ router.put('/eval-type/:evalTypeId/excusals', authenticateToken, async (req, res
 
 // Randomly assign presenters to students ('assigned' mode).
 // Body: { scope: 'all' | 'fill' }  — 'fill' only tops up students with fewer usable assignments than required.
-router.post('/eval-type/:evalTypeId/assignments', authenticateToken, async (req, res) => {
+router.post('/eval-type/:evalTypeId/assignments', authenticateToken, manageEvalType, async (req, res) => {
   try {
     if (!isTeacherOrAdmin(req)) {
       return res.status(403).json({ error: 'Permission denied' });
@@ -461,7 +478,7 @@ router.post('/eval-type/:evalTypeId/assignments', authenticateToken, async (req,
 });
 
 // Remove all random assignments for a round
-router.delete('/eval-type/:evalTypeId/assignments', authenticateToken, async (req, res) => {
+router.delete('/eval-type/:evalTypeId/assignments', authenticateToken, manageEvalType, async (req, res) => {
   try {
     if (!isTeacherOrAdmin(req)) {
       return res.status(403).json({ error: 'Permission denied' });
@@ -480,10 +497,13 @@ router.delete('/eval-type/:evalTypeId/assignments', authenticateToken, async (re
 });
 
 // What a student owes for an audience eval type: targets, dates, and counts
-router.get('/eval-type/:evalTypeId/audience', authenticateToken, async (req, res) => {
+router.get('/eval-type/:evalTypeId/audience', authenticateToken, viewEvalType, async (req, res) => {
   try {
     const evalTypeId = parseInt(req.params.evalTypeId);
-    const studentId = isTeacherOrAdmin(req) && req.query.user_id ? parseInt(req.query.user_id) : req.user.id;
+    const studentId = await resolveStudentId(req, await classIdOfEvalType(evalTypeId));
+    if (!studentId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     const ctx = await audience.loadAudienceContext(evalTypeId);
     if (!ctx) {
@@ -515,10 +535,14 @@ router.get('/eval-type/:evalTypeId/audience', authenticateToken, async (req, res
 // ==========================================
 
 // Get student's evaluations for a class (assignment mode)
-router.get('/evaluations/my/:classId', authenticateToken, async (req, res) => {
+router.get('/evaluations/my/:classId', authenticateToken, viewClass, async (req, res) => {
   try {
     const classId = parseInt(req.params.classId);
-    const userId = req.query.user_id ? parseInt(req.query.user_id) : req.user.id;
+    // Only admins, and teachers of this class, may ask for another user's evaluations
+    const userId = await resolveStudentId(req, classId);
+    if (!userId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     // Get all assignments for this class
     const assignments = await prisma.assignment.findMany({
@@ -885,7 +909,7 @@ router.post('/evaluations/group', authenticateToken, async (req, res) => {
 });
 
 // Get all groups for a class (for audience evaluations)
-router.get('/groups/:classId', authenticateToken, async (req, res) => {
+router.get('/groups/:classId', authenticateToken, viewClass, async (req, res) => {
   try {
     const classId = parseInt(req.params.classId);
 
@@ -915,7 +939,7 @@ router.get('/groups/:classId', authenticateToken, async (req, res) => {
 });
 
 // Get all evaluations for a class (admin view)
-router.get('/evaluations/admin/:classId', authenticateToken, async (req, res) => {
+router.get('/evaluations/admin/:classId', authenticateToken, manageClass, async (req, res) => {
   try {
     // Verify admin or teacher
     if (req.user.role !== 'admin' && req.user.role !== 'teacher') {
@@ -1150,7 +1174,7 @@ router.post('/evaluations/individual/:evaluationId/attachments', authenticateTok
     }
 
     // Only the evaluator or admin can upload
-    if (evaluation.evaluatorId !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (evaluation.evaluatorId !== req.user.id && !await managesEvalType(req.user, evaluation.evalTypeId)) {
       return res.status(403).json({ error: 'Not authorized to upload to this evaluation' });
     }
 
@@ -1221,8 +1245,7 @@ router.get('/evaluations/individual/:evaluationId/attachments', authenticateToke
     const isAuthorized =
       evaluation.evaluatorId === req.user.id ||
       evaluation.evaluateeId === req.user.id ||
-      req.user.role === 'admin' ||
-      req.user.role === 'teacher';
+      await managesEvalType(req.user, evaluation.evalTypeId);
 
     if (!isAuthorized) {
       return res.status(403).json({ error: 'Not authorized to view attachments' });
@@ -1260,7 +1283,7 @@ router.delete('/evaluations/individual/attachments/:attachmentId', authenticateT
       return res.status(404).json({ error: 'Attachment not found' });
     }
 
-    if (attachment.evaluation.evaluatorId !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (attachment.evaluation.evaluatorId !== req.user.id && !await managesEvalType(req.user, attachment.evaluation.evalTypeId)) {
       return res.status(403).json({ error: 'Not authorized to delete this attachment' });
     }
 
@@ -1294,7 +1317,7 @@ router.post('/evaluations/group/:evaluationId/attachments', authenticateToken, u
       return res.status(404).json({ error: 'Evaluation not found' });
     }
 
-    if (evaluation.evaluatorId !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (evaluation.evaluatorId !== req.user.id && !await managesEvalType(req.user, evaluation.evalTypeId)) {
       return res.status(403).json({ error: 'Not authorized to upload to this evaluation' });
     }
 
@@ -1359,8 +1382,7 @@ router.get('/evaluations/group/:evaluationId/attachments', authenticateToken, as
     // For group evals, allow evaluator, teacher, or admin
     const isAuthorized =
       evaluation.evaluatorId === req.user.id ||
-      req.user.role === 'admin' ||
-      req.user.role === 'teacher';
+      await managesEvalType(req.user, evaluation.evalTypeId);
 
     if (!isAuthorized) {
       return res.status(403).json({ error: 'Not authorized to view attachments' });
@@ -1398,7 +1420,7 @@ router.delete('/evaluations/group/attachments/:attachmentId', authenticateToken,
       return res.status(404).json({ error: 'Attachment not found' });
     }
 
-    if (attachment.groupEvaluation.evaluatorId !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (attachment.groupEvaluation.evaluatorId !== req.user.id && !await managesEvalType(req.user, attachment.groupEvaluation.evalTypeId)) {
       return res.status(403).json({ error: 'Not authorized to delete this attachment' });
     }
 

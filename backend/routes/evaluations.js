@@ -13,6 +13,8 @@ const {
   MAX_FILES_PER_EVALUATION,
 } = require('../utils/s3');
 
+const { canManageClass, resolveStudentId } = require('../middleware/classAccess');
+
 const router = express.Router();
 
 // Configure multer for memory storage (files stored in buffer)
@@ -232,9 +234,11 @@ router.get('/my-evaluations', authenticateToken, async (req, res) => {
   try {
     const { user_id, class_id } = req.query;
 
-    // Allow admins/teachers to masquerade as a student
-    const isTeacherOrAdmin = req.user.role === 'teacher' || req.user.role === 'admin';
-    const targetUserId = (isTeacherOrAdmin && user_id) ? parseInt(user_id) : req.user.id;
+    // Admins, and teachers of the student's class, can view as a student
+    const targetUserId = await resolveStudentId(req, class_id ? parseInt(class_id) : null);
+    if (!targetUserId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     const where = { evaluatorId: targetUserId };
     if (class_id) {
@@ -286,9 +290,11 @@ router.get('/my-final-comments', authenticateToken, async (req, res) => {
   try {
     const { user_id, class_id } = req.query;
 
-    // Allow admins/teachers to masquerade as a student
-    const isTeacherOrAdmin = req.user.role === 'teacher' || req.user.role === 'admin';
-    const targetUserId = (isTeacherOrAdmin && user_id) ? parseInt(user_id) : req.user.id;
+    // Admins, and teachers of the student's class, can view as a student
+    const targetUserId = await resolveStudentId(req, class_id ? parseInt(class_id) : null);
+    if (!targetUserId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     const where = { evaluatorId: targetUserId };
     if (class_id) {
@@ -809,7 +815,7 @@ router.post('/:evaluationId/attachments', authenticateToken, upload.single('imag
     }
 
     // Only the evaluator or admin can upload
-    if (evaluation.evaluatorId !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (evaluation.evaluatorId !== req.user.id && !await canManageClass(req.user, evaluation.classId)) {
       return res.status(403).json({ error: 'Not authorized to upload to this evaluation' });
     }
 
@@ -881,8 +887,7 @@ router.get('/:evaluationId/attachments', authenticateToken, async (req, res) => 
     const isAuthorized =
       evaluation.evaluatorId === req.user.id ||
       evaluation.evaluateeId === req.user.id ||
-      req.user.role === 'admin' ||
-      req.user.role === 'teacher';
+      await canManageClass(req.user, evaluation.classId);
 
     if (!isAuthorized) {
       return res.status(403).json({ error: 'Not authorized to view attachments' });
@@ -923,7 +928,7 @@ router.delete('/attachments/:attachmentId', authenticateToken, async (req, res) 
     }
 
     // Only the evaluator or admin can delete
-    if (attachment.evaluation.evaluatorId !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (attachment.evaluation.evaluatorId !== req.user.id && !await canManageClass(req.user, attachment.evaluation.classId)) {
       return res.status(403).json({ error: 'Not authorized to delete this attachment' });
     }
 
