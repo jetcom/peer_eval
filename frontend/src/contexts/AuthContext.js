@@ -83,8 +83,13 @@ export const AuthProvider = ({ children }) => {
     setMustChangePassword(false);
   };
 
+  // After the user edits their own account
+  const updateUser = (changes) => {
+    setUser(current => (current ? { ...current, ...changes } : current));
+  };
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, mustChangePassword, clearMustChangePassword, sessionExpired }}>
+    <AuthContext.Provider value={{ user, login, logout, loading, mustChangePassword, clearMustChangePassword, updateUser, sessionExpired }}>
       {children}
     </AuthContext.Provider>
   );

@@ -199,9 +199,41 @@ router.post('/register-instructor', registrationLimiter, registrationSpamFilter,
 });
 
 // Change password
+// Update the signed-in user's own name. Instructors and administrators
+// only: a student's name comes from the class roster.
+router.put('/me', authenticateToken, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin' && req.user.role !== 'teacher') {
+      return res.status(403).json({ error: 'Your name is managed by your instructor' });
+    }
+
+    const firstName = typeof req.body.first_name === 'string' ? req.body.first_name.trim() : '';
+    const lastName = typeof req.body.last_name === 'string' ? req.body.last_name.trim() : '';
+    if (!firstName || !lastName) {
+      return res.status(400).json({ error: 'First and last name are required' });
+    }
+    if (firstName.length > 100 || lastName.length > 100) {
+      return res.status(400).json({ error: 'Names can be at most 100 characters' });
+    }
+
+    const user = await prisma.user.update({
+      where: { id: req.user.id },
+      data: { firstName, lastName }
+    });
+    res.json(formatUserResponse(user));
+  } catch (err) {
+    console.error('Update account error:', err);
+    res.status(500).json({ error: 'Failed to update account' });
+  }
+});
+
 router.post('/change-password', authenticateToken, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
+
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters' });
+    }
 
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },

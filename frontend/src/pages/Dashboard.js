@@ -5,6 +5,7 @@ import confetti from 'canvas-confetti';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ChangePasswordModal from '../components/ChangePasswordModal';
+import AccountModal from '../components/AccountModal';
 import StudentClassSelector from '../components/StudentClassSelector';
 import CustomDropdown from '../components/CustomDropdown';
 import AssignmentDashboard from '../components/AssignmentDashboard';
@@ -74,6 +75,7 @@ function Dashboard() {
   // Masquerade feature for admins/teachers
   const [classStudents, setClassStudents] = useState([]);
   const [masqueradeUser, setMasqueradeUser] = useState(null);
+  const [showAccount, setShowAccount] = useState(false);
   const [finalComments, setFinalComments] = useState([]);
   const isTeacherOrAdmin = user?.role === 'teacher' || user?.role === 'admin';
   const confettiFired = useRef(false);
@@ -285,11 +287,15 @@ function Dashboard() {
               Teacher Dashboard
             </button>
           )}
+          <button className="btn btn-secondary" onClick={() => setShowAccount(true)}>
+            Account
+          </button>
           <button className="btn btn-secondary" onClick={handleLogout}>
             Logout
           </button>
         </div>
       </div>
+      {showAccount && <AccountModal onClose={() => setShowAccount(false)} />}
 
       <div className="container">
         {classes.length === 0 ? (

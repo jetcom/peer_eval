@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ChangePasswordModal from '../components/ChangePasswordModal';
+import AccountModal from '../components/AccountModal';
 import ProgressTab from '../components/admin/ProgressTab';
 import AssignmentsTab from '../components/admin/AssignmentsTab';
 import EvaluatorsTab from '../components/admin/EvaluatorsTab';
@@ -49,6 +50,7 @@ function TeacherDashboard() {
   const [uploading, setUploading] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [showNewClass, setShowNewClass] = useState(false);
   const [showUploadStudents, setShowUploadStudents] = useState(false);
   const [showNewGroup, setShowNewGroup] = useState(false);
@@ -491,11 +493,15 @@ function TeacherDashboard() {
               Admin View
             </button>
           )}
+          <button className="btn btn-secondary" onClick={() => setShowAccount(true)}>
+            Account
+          </button>
           <button className="btn btn-secondary" onClick={handleLogout}>
             Logout
           </button>
         </div>
       </div>
+      {showAccount && <AccountModal onClose={() => setShowAccount(false)} />}
 
       {showFeedback && (
         <FeedbackModal darkMode={darkMode} onClose={() => setShowFeedback(false)} />

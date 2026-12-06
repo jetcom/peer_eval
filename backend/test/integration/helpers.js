@@ -75,7 +75,7 @@ async function createTeacher() {
     email, password, first_name: 'Terry', last_name: unique('Teacher'), role: 'teacher', sendWelcomeEmail: false
   }), 'create teacher');
   const session = await login(email, password);
-  return { ...session, id: created.id, email };
+  return { ...session, id: created.id, email, password };
 }
 
 const FUTURE = '2099-01-01T23:59';
