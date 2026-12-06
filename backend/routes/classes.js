@@ -7,6 +7,7 @@ const { naturalCompare } = require('../utils/naturalSort');
 const { estimateExpectedSubmissions, autoAssignForClass } = require('../services/audienceService');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const emailService = require('../services/email');
+const { requireClassManager, requireClassMember, canManageClass } = require('../middleware/classAccess');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -308,7 +309,7 @@ router.get('/', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
 });
 
 // Get instructors for a class
-router.get('/:id/instructors', authenticateToken, async (req, res) => {
+router.get('/:id/instructors', authenticateToken, requireClassMember(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
 
@@ -345,10 +346,10 @@ router.get('/:id/config', authenticateToken, async (req, res) => {
 
     let classData;
     if (isTeacherOrAdmin) {
-      classData = await prisma.class.findUnique({
+      classData = await canManageClass(req.user, id) ? await prisma.class.findUnique({
         where: { id },
         select: { minCommentWords: true }
-      });
+      }) : null;
     } else {
       const enrollment = await prisma.classEnrollment.findFirst({
         where: { classId: id, userId: req.user.id },
@@ -760,6 +761,8 @@ router.delete('/:id', authenticateToken, requireTeacherOrAdmin, async (req, res)
       prisma.groupMember.deleteMany({
         where: { group: { classId: id } }
       }),
+      // Reminder schedules do not cascade, and every class gets one by default
+      prisma.reminderSchedule.deleteMany({ where: { classId: id } }),
       prisma.class.delete({ where: { id } })
     ]);
 
@@ -799,7 +802,7 @@ router.put('/:id/archive', authenticateToken, requireTeacherOrAdmin, async (req,
 });
 
 // Get students in a class
-router.get('/:id/students', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.get('/:id/students', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
 
@@ -832,7 +835,7 @@ router.get('/:id/students', authenticateToken, requireTeacherOrAdmin, async (req
 });
 
 // Add student to class
-router.post('/:id/students', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.post('/:id/students', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const { user_id } = req.body;
@@ -856,7 +859,7 @@ router.post('/:id/students', authenticateToken, requireTeacherOrAdmin, async (re
 });
 
 // Remove student from class
-router.delete('/:id/students/:userId', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.delete('/:id/students/:userId', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const userId = parseInt(req.params.userId);
@@ -873,7 +876,7 @@ router.delete('/:id/students/:userId', authenticateToken, requireTeacherOrAdmin,
 });
 
 // Update a student's name
-router.put('/:id/students/:userId', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.put('/:id/students/:userId', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const userId = parseInt(req.params.userId);
@@ -1231,7 +1234,7 @@ router.post('/:id/upload-students', authenticateToken, requireTeacherOrAdmin, up
 });
 
 // Get groups in a class with members
-router.get('/:id/groups', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.get('/:id/groups', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
 
@@ -1565,7 +1568,7 @@ router.post('/:id/students/bulk-reset-passwords', authenticateToken, requireTeac
 });
 
 // Get all extensions for a class
-router.get('/:id/extensions', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.get('/:id/extensions', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
 
@@ -1599,7 +1602,7 @@ router.get('/:id/extensions', authenticateToken, requireTeacherOrAdmin, async (r
 });
 
 // Create or update an extension
-router.post('/:id/extensions', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.post('/:id/extensions', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const classId = parseInt(req.params.id);
     const { user_id, phase, extended_due_date } = req.body;
@@ -1624,7 +1627,7 @@ router.post('/:id/extensions', authenticateToken, requireTeacherOrAdmin, async (
 });
 
 // Delete an extension
-router.delete('/:id/extensions/:userId/:phase', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.delete('/:id/extensions/:userId/:phase', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const classId = parseInt(req.params.id);
     const userId = parseInt(req.params.userId);
@@ -1642,7 +1645,7 @@ router.delete('/:id/extensions/:userId/:phase', authenticateToken, requireTeache
 });
 
 // Bulk update extensions
-router.put('/:id/extensions', authenticateToken, requireTeacherOrAdmin, async (req, res) => {
+router.put('/:id/extensions', authenticateToken, requireTeacherOrAdmin, requireClassManager(), async (req, res) => {
   try {
     const classId = parseInt(req.params.id);
     const { extensions } = req.body;

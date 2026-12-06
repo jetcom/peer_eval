@@ -258,6 +258,12 @@ async function notifyInstructorApproved({ instructor }) {
         </a>
       </p>
 
+      <p>
+        New to PeerEvals? A few short videos walk you through creating a class, adding students,
+        setting due dates, tracking progress and reading the results:
+        <a href="${APP_URL}/teacher?tutorials=1" style="color: #2563eb;">watch the video tutorials</a>.
+      </p>
+
       <p style="color: #666; font-size: 14px; margin-top: 30px;">
         — The PeerEvals Team
       </p>

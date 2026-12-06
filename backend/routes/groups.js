@@ -3,6 +3,7 @@ const multer = require('multer');
 const { parse } = require('csv-parse');
 const prisma = require('../lib/prisma');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { canViewClass, resolveStudentId } = require('../middleware/classAccess');
 const { naturalCompare } = require('../utils/naturalSort');
 const { autoAssignForClass } = require('../services/audienceService');
 
@@ -97,6 +98,11 @@ router.get('/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Group not found' });
     }
 
+    // Only the class's own students and instructors may see a group
+    if (!await canViewClass(req.user, group.classId)) {
+      return res.status(403).json({ error: 'Not authorized for this class' });
+    }
+
     res.json({
       ...formatGroup(group),
       members: group.members.map(m => ({
@@ -117,9 +123,11 @@ router.get('/my/group', authenticateToken, async (req, res) => {
   try {
     const { class_id, user_id } = req.query;
 
-    // Allow admins/teachers to masquerade as a student
-    const isTeacherOrAdmin = req.user.role === 'teacher' || req.user.role === 'admin';
-    const targetUserId = (isTeacherOrAdmin && user_id) ? parseInt(user_id) : req.user.id;
+    // Admins, and teachers of the student's class, can view as a student
+    const targetUserId = await resolveStudentId(req, class_id ? parseInt(class_id) : null);
+    if (!targetUserId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     const whereClause = class_id
       ? { userId: targetUserId, group: { classId: parseInt(class_id) } }

@@ -3,6 +3,7 @@ const router = express.Router();
 const multer = require('multer');
 const prisma = require('../lib/prisma');
 const { authenticateToken } = require('../middleware/auth');
+const { resolveStudentId } = require('../middleware/classAccess');
 const {
   isS3Configured,
   validatePdfFile,
@@ -183,8 +184,11 @@ router.post('/:roundId/papers', authenticateToken, upload.single('file'), async 
 router.get('/:roundId/my-paper', authenticateToken, async (req, res) => {
   try {
     const roundId = parseInt(req.params.roundId);
-    const isTeacher = req.user.role === 'teacher' || req.user.role === 'admin';
-    const targetUserId = (isTeacher && req.query.user_id) ? parseInt(req.query.user_id) : req.user.id;
+    // Admins, and teachers of the round's class, can view as a student
+    const targetUserId = await resolveStudentId(req, await getClassIdFromRound(roundId));
+    if (!targetUserId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     // Look up round by evalTypeId to get actual round.id
     const round = await prisma.paperReviewRound.findUnique({
@@ -1185,8 +1189,11 @@ router.put('/:roundId/settings', authenticateToken, async (req, res) => {
 router.get('/:roundId/my-assignment', authenticateToken, async (req, res) => {
   try {
     const roundId = parseInt(req.params.roundId);
-    const isTeacher = req.user.role === 'teacher' || req.user.role === 'admin';
-    const targetUserId = (isTeacher && req.query.user_id) ? parseInt(req.query.user_id) : req.user.id;
+    // Admins, and teachers of the round's class, can view as a student
+    const targetUserId = await resolveStudentId(req, await getClassIdFromRound(roundId));
+    if (!targetUserId) {
+      return res.status(403).json({ error: 'Not authorized for this student' });
+    }
 
     // Look up round by evalTypeId to get actual round.id and criteria
     const round = await prisma.paperReviewRound.findUnique({

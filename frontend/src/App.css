@@ -1564,6 +1564,7 @@ body.dark-mode .progress-mini.incomplete {
 
 .class-selector-settings-btn,
 .class-selector-copy-btn,
+.class-selector-delete-btn,
 .class-selector-new-btn {
   padding: 12px 20px;
   border-radius: 10px;
@@ -1585,6 +1586,27 @@ body.dark-mode .progress-mini.incomplete {
 .class-selector-copy-btn:hover {
   border-color: #3498db;
   color: #3498db;
+}
+
+.class-selector-delete-btn {
+  background: white;
+  border: 2px solid #e0e0e0;
+  color: #c0392b;
+}
+
+.class-selector-delete-btn:hover {
+  border-color: #e74c3c;
+  color: #e74c3c;
+}
+
+body.dark-mode .class-selector-delete-btn {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: #e74c3c;
+}
+
+body.dark-mode .class-selector-delete-btn:hover {
+  border-color: #e74c3c;
 }
 
 .class-selector-new-btn {

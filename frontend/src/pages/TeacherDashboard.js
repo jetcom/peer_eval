@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -15,6 +15,11 @@ import EditStudentModal from '../components/admin/EditStudentModal';
 import ClassRoster from '../components/admin/ClassRoster';
 import CsvImportPreviewModal from '../components/admin/CsvImportPreviewModal';
 import FeedbackModal from '../components/admin/FeedbackModal';
+import TutorialsModal from '../components/admin/TutorialsModal';
+import ClassSelector from '../components/admin/ClassSelector';
+import NewClassModal from '../components/admin/NewClassModal';
+import UploadStudentsModal from '../components/admin/UploadStudentsModal';
+import NewGroupModal from '../components/admin/NewGroupModal';
 function TeacherDashboard() {
   const { user, logout, mustChangePassword } = useAuth();
   const { darkMode, toggleDarkMode } = useTheme();
@@ -44,6 +49,14 @@ function TeacherDashboard() {
   const [uploading, setUploading] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showNewClass, setShowNewClass] = useState(false);
+  const [showUploadStudents, setShowUploadStudents] = useState(false);
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  // Admins only: narrow the page to one instructor's classes ('' = everyone's)
+  const [viewAsInstructor, setViewAsInstructor] = useState('');
+  // The approval email links to /teacher?tutorials=1
+  const [searchParams] = useSearchParams();
+  const [showTutorials, setShowTutorials] = useState(() => searchParams.has('tutorials'));
   const [reportGroup, setReportGroup] = useState('all');
   const [showExtensionsModal, setShowExtensionsModal] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState(null);
@@ -57,15 +70,18 @@ function TeacherDashboard() {
     try {
       const res = await axios.get('/api/classes');
       setClasses(res.data);
-      if (res.data.length > 0 && !selectedClass) {
-        setSelectedClass(res.data[0].id);
+      // Pick the first class only when none is chosen yet. Reading the
+      // current choice here, rather than depending on it, keeps choosing a
+      // class from fetching the class list (and the class's data) a second time
+      if (res.data.length > 0) {
+        setSelectedClass(current => current || res.data[0].id);
       }
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to load classes' });
     } finally {
       setLoading(false);
     }
-  }, [selectedClass]);
+  }, []);
 
   const fetchClassData = useCallback(async () => {
     // Only the latest request may fill the page: a reply for a class the
@@ -82,8 +98,8 @@ function TeacherDashboard() {
       const [studentsRes, groupsRes, evalsRes, finalCommentsRes, assignmentEvalsRes, paperReviewRes] = await Promise.all([
         axios.get(`/api/classes/${selectedClass}/students`),
         axios.get(`/api/classes/${selectedClass}/groups`),
-        axios.get('/api/evaluations/all'),
-        axios.get('/api/evaluations/all-final-comments'),
+        axios.get(`/api/evaluations/all?class_id=${selectedClass}`),
+        axios.get(`/api/evaluations/all-final-comments?class_id=${selectedClass}`),
         !isAssignments ? noData : axios.get(`/api/assignments/evaluations/admin/${selectedClass}`).catch(err => {
           console.error('Failed to fetch assignment evaluations:', err);
           return noData;
@@ -121,6 +137,8 @@ function TeacherDashboard() {
       loadedClassRef.current = selectedClass;
       setStudents([]);
       setGroups([]);
+      setEvaluations([]);
+      setFinalCommentsData([]);
       setAssignmentEvaluations(null);
       setPaperReviewData(null);
       setClassDataLoading(!!selectedClass);
@@ -135,6 +153,7 @@ function TeacherDashboard() {
     try {
       const res = await axios.post('/api/classes', newClass);
       setNewClass({ name: '', section: '', semester: '' });
+      setShowNewClass(false);
       setMessage({ type: 'success', text: 'Class created successfully' });
       fetchClasses();
       setSelectedClass(res.data.id);
@@ -235,6 +254,7 @@ function TeacherDashboard() {
     try {
       await axios.post('/api/groups', { ...newGroup, class_id: selectedClass });
       setNewGroup({ name: '' });
+      setShowNewGroup(false);
       setMessage({ type: 'success', text: 'Group created successfully' });
       fetchClassData();
     } catch (err) {
@@ -279,6 +299,7 @@ function TeacherDashboard() {
       const res = await axios.post(`/api/classes/${selectedClass}/upload-students`, formData);
       setPendingCsvFile(file);
       setCsvPreview(res.data);
+      setShowUploadStudents(false); // the preview modal takes over
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.error || 'Failed to read CSV' });
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -296,6 +317,8 @@ function TeacherDashboard() {
       const res = await axios.post(`/api/classes/${selectedClass}/upload-students`, formData);
       setMessage(buildUploadMessage(res.data));
       fetchClassData();
+      // The import can turn on groups for the class and changes its student count
+      fetchClasses();
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.error || 'Failed to upload' });
     }
@@ -420,6 +443,26 @@ function TeacherDashboard() {
 
   const currentClass = classes.find(c => c.id === selectedClass);
 
+  // An admin's class list holds every instructor's classes. "View as" shows
+  // only the ones a chosen instructor would see, i.e. those they teach. The
+  // admin stays signed in as themselves throughout.
+  const isAdmin = user?.role === 'admin';
+  const instructorOptions = isAdmin
+    ? [...new Map(classes.filter(c => c.teacher_id).map(c => [String(c.teacher_id), c.teacher_name || c.teacher_email || `Instructor ${c.teacher_id}`])).entries()]
+        .sort((a, b) => a[1].localeCompare(b[1]))
+    : [];
+  const visibleClasses = isAdmin && viewAsInstructor
+    ? classes.filter(c => String(c.teacher_id) === viewAsInstructor)
+    : classes;
+
+  const handleViewAsChange = (instructorId) => {
+    setViewAsInstructor(instructorId);
+    const visible = instructorId ? classes.filter(c => String(c.teacher_id) === instructorId) : classes;
+    if (!visible.some(c => c.id === selectedClass)) {
+      setSelectedClass(visible.length > 0 ? visible[0].id : null);
+    }
+  };
+
   return (
     <div>
       {mustChangePassword && <ChangePasswordModal />}
@@ -433,12 +476,21 @@ function TeacherDashboard() {
           <button className="btn btn-secondary" onClick={() => setShowHelp(true)}>
             Help
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowTutorials(true)}>
+            Tutorials
+          </button>
           <button className="btn btn-secondary" onClick={() => setShowFeedback(true)}>
             Feedback
           </button>
           <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>
             View as Student
           </button>
+          {/* Admins reach this page through Teacher View on the Admin Dashboard */}
+          {user?.role === 'admin' && (
+            <button className="btn btn-secondary" onClick={() => navigate('/admin')}>
+              Admin View
+            </button>
+          )}
           <button className="btn btn-secondary" onClick={handleLogout}>
             Logout
           </button>
@@ -449,13 +501,55 @@ function TeacherDashboard() {
         <FeedbackModal darkMode={darkMode} onClose={() => setShowFeedback(false)} />
       )}
 
+      {showNewClass && (
+        <NewClassModal
+          darkMode={darkMode}
+          newClass={newClass}
+          setNewClass={setNewClass}
+          onSubmit={handleCreateClass}
+          onClose={() => {
+            setShowNewClass(false);
+            setNewClass({ name: '', section: '', semester: '' });
+          }}
+        />
+      )}
+
+      {showTutorials && (
+        <TutorialsModal darkMode={darkMode} onClose={() => setShowTutorials(false)} />
+      )}
+
       {/* Help Modal */}
       {showHelp && (
-        <div className="modal-overlay" onClick={() => setShowHelp(false)}>
+        <div
+          onClick={() => setShowHelp(false)}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px'
+          }}
+        >
           <div
-            className={`modal ${darkMode ? 'dark' : ''}`}
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '700px', maxHeight: '85vh', overflow: 'auto' }}
+            style={{
+              background: darkMode ? '#1a1a1a' : '#fff',
+              color: darkMode ? '#e0e0e0' : '#2c3e50',
+              padding: '30px',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '700px',
+              maxHeight: '85vh',
+              overflow: 'auto',
+              border: darkMode ? '1px solid #333' : '1px solid #e0e0e0',
+              boxShadow: darkMode ? '0 20px 60px rgba(0,0,0,0.5)' : '0 20px 60px rgba(0,0,0,0.15)'
+            }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h2 style={{ margin: 0 }}>Teacher Dashboard Help</h2>
@@ -468,12 +562,21 @@ function TeacherDashboard() {
             </div>
 
             <div style={{ lineHeight: '1.7' }}>
+              <p style={{ marginTop: 0 }}>
+                Prefer to watch?{' '}
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => { setShowHelp(false); setShowTutorials(true); }}
+                >
+                  Open the video tutorials
+                </button>
+              </p>
               <h3 style={{ color: '#3498db', marginTop: 0 }}>Getting Started</h3>
               <ol style={{ paddingLeft: '20px' }}>
-                <li><strong>Create a class</strong> using the form on this page</li>
+                <li><strong>Create a class</strong> with the <strong>+ New Class</strong> button at the top of this page</li>
                 <li><strong>Upload students</strong> via CSV (Students tab) or add them individually</li>
                 <li><strong>Set up evaluation templates</strong> (Templates tab) to define your rubric criteria</li>
-                <li><strong>Configure class settings</strong> (click Settings on your class) to assign templates and set due dates</li>
+                <li><strong>Configure class settings</strong> (choose the class, then click Class Settings) to assign templates and set due dates</li>
               </ol>
 
               <h3 style={{ color: '#3498db' }}>Inviting Students</h3>
@@ -485,7 +588,7 @@ function TeacherDashboard() {
 
               <h3 style={{ color: '#3498db' }}>Managing Assignments</h3>
               <ul style={{ paddingLeft: '20px' }}>
-                <li><strong>Create assignments:</strong> Click <strong>Settings</strong> on your class, go to the <strong>Assignments</strong> tab, and add assignments with evaluation types and due dates</li>
+                <li><strong>Create assignments:</strong> Click <strong>Class Settings</strong>, go to the <strong>Assignments</strong> tab, and add assignments with evaluation types and due dates</li>
                 <li><strong>Delete assignments:</strong> In Settings &gt; Assignments, click the <strong>Delete</strong> button on any assignment</li>
                 <li><strong>Assign rubric/template:</strong> When creating an assignment, each eval type has a <strong>template dropdown</strong> to select which rubric to use. You can also set a class-wide default in Settings &gt; Templates</li>
               </ul>
@@ -544,124 +647,51 @@ function TeacherDashboard() {
           <TemplatesTab darkMode={darkMode} />
         ) : (
           <>
-        <div className="admin-grid">
-          {/* Create Class */}
-          <div className="card">
-            <h2>Create Class</h2>
-            <form onSubmit={handleCreateClass}>
-              <div className="form-group">
-                <label>Class Name</label>
-                <input
-                  type="text"
-                  value={newClass.name}
-                  onChange={(e) => setNewClass({ ...newClass, name: e.target.value })}
-                  required
-                  placeholder="e.g., Software Engineering"
-                />
-              </div>
-              <div className="form-group">
-                <label>Section (optional)</label>
-                <input
-                  type="text"
-                  value={newClass.section}
-                  onChange={(e) => setNewClass({ ...newClass, section: e.target.value })}
-                  placeholder="e.g., 001"
-                />
-              </div>
-              <div className="form-group">
-                <label>Semester (optional)</label>
-                <input
-                  type="text"
-                  value={newClass.semester}
-                  onChange={(e) => setNewClass({ ...newClass, semester: e.target.value })}
-                  placeholder="e.g., Fall 2024"
-                />
-              </div>
-              <button type="submit" className="btn btn-primary">Create Class</button>
-            </form>
+        {isAdmin && instructorOptions.length > 0 && (
+          <div className="card" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <label htmlFor="view-as-instructor" style={{ fontWeight: 600 }}>View as instructor</label>
+            <select
+              id="view-as-instructor"
+              value={viewAsInstructor}
+              onChange={(e) => handleViewAsChange(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '6px', minWidth: '220px' }}
+            >
+              <option value="">All instructors (admin view)</option>
+              {instructorOptions.map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+            <span style={{ fontSize: '0.85rem', color: darkMode ? '#a0a0a0' : '#666' }}>
+              {viewAsInstructor
+                ? 'Showing only the classes this instructor sees. You are still signed in as yourself.'
+                : 'Pick an instructor to see only their classes.'}
+            </span>
           </div>
+        )}
 
-          {/* Class List */}
+        <ClassSelector
+          darkMode={darkMode}
+          classes={visibleClasses}
+          showInstructor={isAdmin && !viewAsInstructor}
+          selectedClass={selectedClass ? String(selectedClass) : ''}
+          setSelectedClass={(id) => setSelectedClass(Number(id))}
+          onEditClass={handleEditClass}
+          onCreateClass={() => setShowNewClass(true)}
+          onDeleteClass={(c) => handleDeleteClass(c.id)}
+        />
+
+        {visibleClasses.length === 0 && (
           <div className="card">
-            <h2>Your Classes</h2>
-            {classes.length === 0 ? (
-              <p>No classes yet. Create one to get started.</p>
-            ) : (
-              <>
-                {/* Desktop table view */}
-                <table className="desktop-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Section</th>
-                      <th>Students</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {classes.map(c => (
-                      <tr key={c.id} style={{ background: selectedClass === c.id ? (darkMode ? '#1a3a6e' : '#e8f4fc') : 'transparent' }}>
-                        <td>
-                          <button
-                            onClick={() => setSelectedClass(c.id)}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontWeight: selectedClass === c.id ? 'bold' : 'normal' }}
-                          >
-                            {c.name}
-                          </button>
-                        </td>
-                        <td>{c.section || '-'}</td>
-                        <td>{c.student_count}</td>
-                        <td>
-                          <button className="btn btn-secondary btn-sm" style={{ marginRight: '0.5rem' }} onClick={() => handleEditClass(c)}>
-                            Settings
-                          </button>
-                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteClass(c.id)}>
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* Mobile card view */}
-                <div className="mobile-card-list">
-                  {classes.map(c => (
-                    <div
-                      key={c.id}
-                      className="mobile-card"
-                      style={{
-                        background: selectedClass === c.id ? (darkMode ? '#1a3a6e' : '#e8f4fc') : undefined,
-                        borderColor: selectedClass === c.id ? '#3498db' : undefined
-                      }}
-                      onClick={() => setSelectedClass(c.id)}
-                    >
-                      <div className="mobile-card-header" style={{ fontWeight: selectedClass === c.id ? 'bold' : 'normal' }}>
-                        {c.name}
-                      </div>
-                      <div className="mobile-card-row">
-                        <span className="mobile-card-label">Section</span>
-                        <span className="mobile-card-value">{c.section || '-'}</span>
-                      </div>
-                      <div className="mobile-card-row">
-                        <span className="mobile-card-label">Students</span>
-                        <span className="mobile-card-value">{c.student_count}</span>
-                      </div>
-                      <div className="mobile-card-actions" onClick={(e) => e.stopPropagation()}>
-                        <button className="btn btn-secondary btn-sm" style={{ marginRight: '0.5rem' }} onClick={() => handleEditClass(c)}>
-                          Settings
-                        </button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteClass(c.id)}>
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
+            <h2>Welcome to PeerEval</h2>
+            <p>You have no classes yet. Click <strong>+ New Class</strong> above to create your first one.</p>
+            <p>
+              New here?{' '}
+              <button className="btn btn-primary btn-sm" onClick={() => setShowTutorials(true)}>
+                Watch the video tutorials
+              </button>
+            </p>
           </div>
-        </div>
+        )}
 
         {selectedClass && currentClass && (
           <>
@@ -683,10 +713,16 @@ function TeacherDashboard() {
                   </button>
                 )}
                 <button
-                  className={`tab ${activeTab === 'students' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('students')}
+                  className={`tab ${activeTab === 'reports' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('reports')}
                 >
-                  Students ({students.length})
+                  Reports
+                </button>
+                <button
+                  className={`tab ${activeTab === 'evaluators' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('evaluators')}
+                >
+                  Evaluators
                 </button>
                 {!!currentClass?.show_groups && (
                   <button
@@ -697,16 +733,10 @@ function TeacherDashboard() {
                   </button>
                 )}
                 <button
-                  className={`tab ${activeTab === 'evaluators' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('evaluators')}
+                  className={`tab ${activeTab === 'students' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('students')}
                 >
-                  Evaluators
-                </button>
-                <button
-                  className={`tab ${activeTab === 'reports' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('reports')}
-                >
-                  Reports
+                  Students ({students.length})
                 </button>
               </div>
             </div>
@@ -735,85 +765,67 @@ function TeacherDashboard() {
             )}
 
             {activeTab === 'students' && (
-              <div className="admin-grid">
-                <div className="card">
-                  <h2>Upload Students (CSV)</h2>
-                  <p style={{ fontSize: '0.9rem', color: darkMode ? '#a0a0a0' : '#666' }}>
-                    CSV columns: university_id, last_name, first_name, email{currentClass?.show_groups ? ', group_name' : ''}
-                  </p>
-                  <p style={{ fontSize: '0.85rem', color: darkMode ? '#888' : '#999', marginTop: '4px' }}>
-                    Lines can start/end with #. Password = university_id or auto-generated.
-                  </p>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '12px 0', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={sendEmailsOnUpload}
-                      onChange={(e) => setSendEmailsOnUpload(e.target.checked)}
-                      style={{ width: 'auto' }}
-                    />
-                    <span style={{ fontSize: '0.9rem' }}>Send notification emails to uploaded students</span>
-                  </label>
-                  <label className="file-upload" style={uploading ? { opacity: 0.6, pointerEvents: 'none' } : {}}>
-                    <input type="file" accept=".csv" ref={fileInputRef} onChange={handleFileSelected} disabled={uploading} />
-                    <p>{uploading ? 'Uploading...' : 'Click to upload CSV file'}</p>
-                  </label>
-                </div>
-
-                <ClassRoster
-                  darkMode={darkMode}
-                  students={students}
-                  groups={groups}
-                  showGroups={!!currentClass?.show_groups}
-                  splitNameColumns
-                  onEditStudent={handleEditStudent}
-                  onSendInvite={handleSendInvite}
-                  onResetPassword={handleResetPassword}
-                  onRemoveStudent={handleRemoveStudent}
-                  onAddToGroup={handleAddToGroup}
-                  onBulkRemove={handleBulkRemove}
-                  onBulkResetPasswords={handleBulkResetPasswords}
-                  onSendAllInvites={handleSendAllInvites}
-                  resetKey={selectedClass}
-                />
-              </div>
+              <ClassRoster
+                darkMode={darkMode}
+                students={students}
+                groups={groups}
+                showGroups={!!currentClass?.show_groups}
+                splitNameColumns
+                onEditStudent={handleEditStudent}
+                onSendInvite={handleSendInvite}
+                onResetPassword={handleResetPassword}
+                onRemoveStudent={handleRemoveStudent}
+                onAddToGroup={handleAddToGroup}
+                onBulkRemove={handleBulkRemove}
+                onBulkResetPasswords={handleBulkResetPasswords}
+                onSendAllInvites={handleSendAllInvites}
+                headerActions={
+                  <button
+                    className={students.length === 0 ? 'btn btn-primary' : 'btn btn-secondary'}
+                    onClick={() => setShowUploadStudents(true)}
+                    style={{ fontSize: '0.85rem', padding: '8px 16px' }}
+                  >
+                    Upload CSV
+                  </button>
+                }
+                emptyMessage="No students yet. Click Upload CSV to add your class list."
+                resetKey={selectedClass}
+              />
             )}
 
             {!!currentClass?.show_groups && activeTab === 'groups' && (
-              <div className="admin-grid">
-                <div className="card">
-                  <h2>Create Group</h2>
-                  <form onSubmit={handleCreateGroup}>
-                    <div className="form-group">
-                      <label>Group Name</label>
-                      <input
-                        type="text"
-                        value={newGroup.name}
-                        onChange={(e) => setNewGroup({ ...newGroup, name: e.target.value })}
-                        required
-                        placeholder="e.g., Team Alpha"
-                      />
-                    </div>
-                    <button type="submit" className="btn btn-primary">Create Group</button>
-                  </form>
+              <div className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '15px' }}>
+                  <h2 style={{ margin: 0 }}>Groups ({groups.length})</h2>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => setShowNewGroup(true)}
+                    style={{ fontSize: '0.85rem', padding: '8px 16px' }}
+                  >
+                    + New Group
+                  </button>
                 </div>
-
-                <div className="card">
-                  <h2>Groups</h2>
-                  {groups.length === 0 ? (
-                    <p>No groups created yet.</p>
-                  ) : (
-                    <div>
-                      {groups.map(group => (
-                        <div key={group.id} style={{ marginBottom: '20px', padding: '15px', background: darkMode ? '#16213e' : '#f8f9fa', borderRadius: '8px' }}>
-                          <h3 style={{ margin: '0 0 10px 0' }}>{group.name}</h3>
-                          <p style={{ fontSize: '0.9rem', color: darkMode ? '#a0a0a0' : '#666' }}>
-                            {group.member_count || 0} members
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                {groups.length === 0 ? (
+                  <p>No groups yet. They are created when a CSV upload has a group column, or with + New Group.</p>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '12px' }}>
+                    {groups.map(group => (
+                      <div key={group.id} style={{ padding: '15px', background: darkMode ? '#16213e' : '#f8f9fa', borderRadius: '8px' }}>
+                        <h3 style={{ margin: '0 0 4px 0' }}>{group.name}</h3>
+                        <p style={{ margin: 0, fontSize: '0.85rem', color: darkMode ? '#a0a0a0' : '#666' }}>
+                          {group.member_count ?? group.members?.length ?? 0} members
+                        </p>
+                        {group.members?.length > 0 && (
+                          <ul style={{ margin: '8px 0 0', paddingLeft: '18px', fontSize: '0.9rem', lineHeight: 1.5 }}>
+                            {group.members.map(m => (
+                              <li key={m.id}>{m.last_name}, {m.first_name}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -861,6 +873,31 @@ function TeacherDashboard() {
             setEditingClass={setEditingClass}
             onSubmit={handleUpdateClass}
             onClose={() => setEditingClass(null)}
+          />
+        )}
+
+        {showUploadStudents && (
+          <UploadStudentsModal
+            darkMode={darkMode}
+            sendEmails={sendEmailsOnUpload}
+            setSendEmails={setSendEmailsOnUpload}
+            uploading={uploading}
+            fileInputRef={fileInputRef}
+            onFileSelected={handleFileSelected}
+            onClose={() => setShowUploadStudents(false)}
+          />
+        )}
+
+        {showNewGroup && (
+          <NewGroupModal
+            darkMode={darkMode}
+            newGroup={newGroup}
+            setNewGroup={setNewGroup}
+            onSubmit={handleCreateGroup}
+            onClose={() => {
+              setShowNewGroup(false);
+              setNewGroup({ name: '' });
+            }}
           />
         )}
 

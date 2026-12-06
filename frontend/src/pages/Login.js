@@ -3,13 +3,15 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { postLoginPath } from '../utils/postLogin';
+import SignInVideoModal from '../components/SignInVideoModal';
 
 function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login, user } = useAuth();
+  const [showVideo, setShowVideo] = useState(false);
+  const { login, user, sessionExpired } = useAuth();
   const { darkMode, toggleDarkMode } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -38,6 +40,7 @@ function Login() {
 
   return (
     <div className="login-container">
+      {showVideo && <SignInVideoModal darkMode={darkMode} onClose={() => setShowVideo(false)} />}
       <div className="login-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
           <h1 style={{ margin: 0 }}>Peer Evaluation</h1>
@@ -78,12 +81,23 @@ function Login() {
             />
           </div>
           {error && <p className="error">{error}</p>}
+          {!error && sessionExpired && <p className="error">Your session has expired. Please log in again.</p>}
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
             {loading ? 'Logging in...' : 'Login'}
           </button>
         </form>
 
         <div style={{ marginTop: '15px', textAlign: 'center' }}>
+          <button
+            type="button"
+            onClick={() => setShowVideo(true)}
+            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: darkMode ? '#268bd2' : '#3498db', fontSize: '0.9rem' }}
+          >
+            First time here? Watch how to sign in
+          </button>
+        </div>
+
+        <div style={{ marginTop: '10px', textAlign: 'center' }}>
           <Link to="/forgot-password" style={{ color: darkMode ? '#268bd2' : '#3498db', textDecoration: 'none', fontSize: '0.9rem' }}>
             Forgot your password?
           </Link>

@@ -14,8 +14,12 @@ function ClassSelector({
   onEditClass,
   onCreateClass,
   onCopyClass,
+  onDeleteClass,
   showInstructor = false
 }) {
+  // The Teacher Dashboard has no archive or copy; it passes neither handler
+  const hasArchive = !!onFetchArchivedClasses;
+  const archived = archivedClasses || [];
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef(null);
 
@@ -84,6 +88,8 @@ function ClassSelector({
                 ))
               )}
 
+              {hasArchive && (
+              <>
               <div className="class-selector-divider" />
               <div
                 className="class-selector-archived-toggle"
@@ -96,17 +102,17 @@ function ClassSelector({
                 }}
               >
                 <span>{showArchivedClasses ? '▼' : '▶'}</span>
-                Archived Classes {archivedClasses.length > 0 && `(${archivedClasses.length})`}
+                Archived Classes {archived.length > 0 && `(${archived.length})`}
               </div>
 
               {showArchivedClasses && (
                 <div className="class-selector-archived-list">
-                  {archivedClasses.length === 0 ? (
+                  {archived.length === 0 ? (
                     <div className="class-selector-archived-empty">
                       No archived classes
                     </div>
                   ) : (
-                    groupClassesByTerm(archivedClasses).map(group => (
+                    groupClassesByTerm(archived).map(group => (
                       <React.Fragment key={group.term}>
                         <div className="class-selector-group-header">{group.term}</div>
                         {group.classes.map(c => (
@@ -132,6 +138,8 @@ function ClassSelector({
                   )}
                 </div>
               )}
+              </>
+              )}
             </div>
           )}
         </div>
@@ -145,13 +153,24 @@ function ClassSelector({
             >
               Class Settings
             </button>
-            <button
-              className="class-selector-copy-btn"
-              onClick={() => onCopyClass(selectedClassData)}
-              title="Copy class for a new term"
-            >
-              Copy Class
-            </button>
+            {onCopyClass && (
+              <button
+                className="class-selector-copy-btn"
+                onClick={() => onCopyClass(selectedClassData)}
+                title="Copy class for a new term"
+              >
+                Copy Class
+              </button>
+            )}
+            {onDeleteClass && (
+              <button
+                className="class-selector-delete-btn"
+                onClick={() => onDeleteClass(selectedClassData)}
+                title="Delete this class and everything in it"
+              >
+                Delete Class
+              </button>
+            )}
           </>
         )}
 
