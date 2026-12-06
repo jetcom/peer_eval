@@ -110,6 +110,15 @@ async function waitForServer(baseUrl, child) {
   throw new Error('The server did not answer /api/health within 30 seconds');
 }
 
+// Refuses to run tests against a server that could reach real services
+async function assertIsolated(baseUrl) {
+  const res = await fetch(`${baseUrl}/api/test-isolation`);
+  const state = res.ok ? await res.json() : null;
+  if (!state || state.email || state.storage) {
+    throw new Error(`The test server is not isolated (email or file storage is configured): ${JSON.stringify(state)}`);
+  }
+}
+
 async function main() {
   let databaseUrl = process.env.TEST_DATABASE_URL;
   if (databaseUrl) {
@@ -130,9 +139,17 @@ async function main() {
     MAINTENANCE_MODE: '',
     SSO_ENABLED: ''
   };
-  // Nothing may leave the machine: no email, no file storage
-  for (const key of Object.keys(env)) {
-    if (/^(RESEND|AWS|S3|R2)_/.test(key)) delete env[key];
+  // Nothing may leave the machine: no email, no file storage. The keys are
+  // set to empty rather than removed, because Prisma fills any variable
+  // that is missing from backend/.env, which on a developer's machine can
+  // hold real credentials.
+  for (const key of [
+    'RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'EMAIL_FROM',
+    'AWS_ENDPOINT_URL', 'AWS_S3_BUCKET_NAME', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_REGION',
+    'S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'S3_REGION',
+    'SSO_ENTRY_POINT', 'SSO_ISSUER', 'SSO_IDP_CERT', 'SSO_CALLBACK_URL'
+  ]) {
+    env[key] = '';
   }
 
   log('wiping the test database');
@@ -169,6 +186,7 @@ async function main() {
   let failed = false;
   try {
     await waitForServer(baseUrl, server);
+    await assertIsolated(baseUrl);
 
     const only = process.argv.slice(2);
     const files = fs.readdirSync(__dirname)

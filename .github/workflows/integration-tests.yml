@@ -51,9 +51,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # npm install, as the deployment does; the lockfile does not satisfy
+      # npm ci on every npm version
       - name: Install frontend
         working-directory: frontend
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Build
         working-directory: frontend
         run: npm run build

@@ -114,6 +114,17 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+// Integration tests only: lets the test runner confirm, before it does
+// anything, that this server cannot send email or reach file storage
+if (process.env.NODE_ENV === 'test') {
+  app.get('/api/test-isolation', (req, res) => {
+    res.json({
+      email: !!process.env.RESEND_API_KEY,
+      storage: require('./utils/s3').isS3Configured()
+    });
+  });
+}
+
 // Serve frontend in non-development environments (production, beta, etc.)
 if (process.env.NODE_ENV !== 'development') {
   const frontendBuildPath = path.join(__dirname, '../frontend/build');
