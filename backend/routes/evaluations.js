@@ -595,42 +595,82 @@ async function classFilterFor(req) {
   return { classId: { in: teacherClasses.map(c => c.id) } };
 }
 
+// The names and group names that go with a set of evaluations or final
+// comments, read in one round trip. Nested Prisma includes cost a further
+// trip to the database for every level, which made these reports slow; here
+// each table is read directly, all at once, and joined up in memory.
+async function peopleAndGroupsFor(rows) {
+  const userIds = [...new Set(rows.flatMap(r => [r.evaluatorId, r.evaluateeId]))];
+  const classIds = [...new Set(rows.map(r => r.classId).filter(id => id != null))];
+  const [users, groups, members] = await Promise.all([
+    prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, firstName: true, lastName: true }
+    }),
+    prisma.group.findMany({
+      where: { classId: { in: classIds } },
+      select: { id: true, name: true, classId: true }
+    }),
+    prisma.groupMember.findMany({
+      where: { group: { classId: { in: classIds } } },
+      select: { userId: true, groupId: true }
+    })
+  ]);
+  const userById = new Map(users.map(u => [u.id, u]));
+  const groupById = new Map(groups.map(g => [g.id, g]));
+  // A student's group in a given class
+  const groupNameOf = new Map();
+  for (const m of members) {
+    const g = groupById.get(m.groupId);
+    if (g && !groupNameOf.has(`${m.userId}:${g.classId}`)) {
+      groupNameOf.set(`${m.userId}:${g.classId}`, g.name);
+    }
+  }
+  const nameOf = (id) => {
+    const u = userById.get(id);
+    return u ? `${u.firstName} ${u.lastName}`.trim() : '';
+  };
+  const lastNameOf = (id) => userById.get(id)?.lastName || '';
+  // By evaluatee, then evaluator, last name
+  const byPeople = (x, y) =>
+    lastNameOf(x.evaluateeId).localeCompare(lastNameOf(y.evaluateeId)) ||
+    lastNameOf(x.evaluatorId).localeCompare(lastNameOf(y.evaluatorId));
+  return {
+    nameOf,
+    byPeople,
+    groupNameFor: (row) => groupNameOf.get(`${row.evaluateeId}:${row.classId}`) || null
+  };
+}
+
+// Report how long the database work took, readable in the browser's network tools
+const serverTiming = (res, started) => res.set('Server-Timing', `db;dur=${Date.now() - started}`);
+
 // Get evaluations (admin sees all, teacher sees their classes only);
 // ?class_id=N narrows it to one class
 router.get('/all', authenticateToken, requireTeacher, async (req, res) => {
   try {
+    const started = Date.now();
     const classFilter = await classFilterFor(req);
 
-    const evaluations = await prisma.evaluation.findMany({
-      where: classFilter,
-      include: {
-        evaluator: {
-          select: { firstName: true, lastName: true }
-        },
-        evaluatee: {
-          select: {
-            firstName: true,
-            lastName: true,
-            groupMemberships: {
-              include: {
-                group: { select: { name: true, classId: true } }
-              }
-            }
-          }
-        },
-        attachments: true
-      },
-      orderBy: [
-        { phase: 'asc' },
-        { evaluatee: { lastName: 'asc' } },
-        { evaluator: { lastName: 'asc' } }
-      ]
-    });
+    const [evaluations, attachments] = await Promise.all([
+      prisma.evaluation.findMany({ where: classFilter }),
+      prisma.evaluationAttachment.findMany({ where: { evaluation: classFilter } })
+    ]);
+    const { nameOf, byPeople, groupNameFor } = await peopleAndGroupsFor(evaluations);
+    serverTiming(res, started);
+
+    evaluations.sort((x, y) => (x.phase - y.phase) || byPeople(x, y));
+
+    const attachmentsOf = new Map();
+    for (const att of attachments) {
+      if (!attachmentsOf.has(att.evaluationId)) attachmentsOf.set(att.evaluationId, []);
+      attachmentsOf.get(att.evaluationId).push(att);
+    }
 
     // Generate presigned URLs for attachments
     const evalsWithUrls = await Promise.all(evaluations.map(async (e) => {
       const attachmentsWithUrls = await Promise.all(
-        (e.attachments || []).map(async (att) => ({
+        (attachmentsOf.get(e.id) || []).map(async (att) => ({
           id: att.id,
           fileName: att.fileName,
           mimeType: att.mimeType,
@@ -655,9 +695,9 @@ router.get('/all', authenticateToken, requireTeacher, async (req, res) => {
         comments: e.comments,
         created_at: e.createdAt,
         updated_at: e.updatedAt,
-        evaluator_name: `${e.evaluator.firstName} ${e.evaluator.lastName}`.trim(),
-        evaluatee_name: `${e.evaluatee.firstName} ${e.evaluatee.lastName}`.trim(),
-        group_name: e.evaluatee.groupMemberships.find(gm => gm.group?.classId === e.classId)?.group?.name || null,
+        evaluator_name: nameOf(e.evaluatorId),
+        evaluatee_name: nameOf(e.evaluateeId),
+        group_name: groupNameFor(e),
         attachments: attachmentsWithUrls
       };
     }));
@@ -673,31 +713,14 @@ router.get('/all', authenticateToken, requireTeacher, async (req, res) => {
 // ?class_id=N narrows it to one class
 router.get('/all-final-comments', authenticateToken, requireTeacher, async (req, res) => {
   try {
+    const started = Date.now();
     const classFilter = await classFilterFor(req);
 
-    const comments = await prisma.finalComment.findMany({
-      where: classFilter,
-      include: {
-        evaluator: {
-          select: { firstName: true, lastName: true }
-        },
-        evaluatee: {
-          select: {
-            firstName: true,
-            lastName: true,
-            groupMemberships: {
-              include: {
-                group: { select: { name: true, classId: true } }
-              }
-            }
-          }
-        }
-      },
-      orderBy: [
-        { evaluatee: { lastName: 'asc' } },
-        { evaluator: { lastName: 'asc' } }
-      ]
-    });
+    const comments = await prisma.finalComment.findMany({ where: classFilter });
+    const { nameOf, byPeople, groupNameFor } = await peopleAndGroupsFor(comments);
+    serverTiming(res, started);
+
+    comments.sort(byPeople);
 
     res.json(comments.map(fc => ({
       id: fc.id,
@@ -708,9 +731,9 @@ router.get('/all-final-comments', authenticateToken, requireTeacher, async (req,
       final_points: fc.finalPoints,
       created_at: fc.createdAt,
       updated_at: fc.updatedAt,
-      evaluator_name: `${fc.evaluator.firstName} ${fc.evaluator.lastName}`.trim(),
-      evaluatee_name: `${fc.evaluatee.firstName} ${fc.evaluatee.lastName}`.trim(),
-      group_name: fc.evaluatee.groupMemberships.find(gm => gm.group?.classId === fc.classId)?.group?.name || null
+      evaluator_name: nameOf(fc.evaluatorId),
+      evaluatee_name: nameOf(fc.evaluateeId),
+      group_name: groupNameFor(fc)
     })));
   } catch (err) {
     console.error('get all final comments error:', err);
