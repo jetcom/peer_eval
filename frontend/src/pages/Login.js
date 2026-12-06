@@ -11,7 +11,7 @@ function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
-  const { login, user } = useAuth();
+  const { login, user, sessionExpired } = useAuth();
   const { darkMode, toggleDarkMode } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -81,6 +81,7 @@ function Login() {
             />
           </div>
           {error && <p className="error">{error}</p>}
+          {!error && sessionExpired && <p className="error">Your session has expired. Please log in again.</p>}
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
             {loading ? 'Logging in...' : 'Login'}
           </button>

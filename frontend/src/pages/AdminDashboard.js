@@ -169,6 +169,7 @@ function AdminDashboard() {
       } catch (err) {
         if (stale) return;
         console.error('Failed to fetch class data:', err);
+        setMessage({ type: 'error', text: 'Failed to load class data. Please refresh the page.' });
       }
       // Until the class list is in, its evaluation mode is unknown and this
       // effect will run again; only then is the class's data complete
