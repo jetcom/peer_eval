@@ -220,9 +220,9 @@ function Evaluation() {
           // auto-save its pre-filled placeholder scores as a real evaluation
           lastSavedDataRef.current = JSON.stringify(evalMap);
 
-          // Fetch attachments for existing evaluations
+          // Attachments for existing evaluations arrive after the form is shown
           const attachmentsMap = {};
-          await Promise.all(
+          Promise.all(
             Object.entries(evalIdMap).map(async ([memberId, evalId]) => {
               try {
                 const attRes = await axios.get(`/api/evaluations/${evalId}/attachments`);
@@ -232,8 +232,7 @@ function Evaluation() {
                 attachmentsMap[memberId] = [];
               }
             })
-          );
-          setAttachments(attachmentsMap);
+          ).then(() => setAttachments(attachmentsMap));
 
           // Build previous evaluations map for Phase 2+
           const currentPhase = parseInt(phase);

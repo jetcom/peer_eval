@@ -213,9 +213,9 @@ function AssignmentEvaluation() {
         setStartedTargets(started);
         lastSavedDataRef.current = JSON.stringify(evalMap);
 
-        // Fetch attachments for existing evaluations
+        // Attachments for existing evaluations arrive after the form is shown
         const attachmentsMap = {};
-        await Promise.all(
+        Promise.all(
           Object.entries(evalIdMap).map(async ([targetId, evalId]) => {
             try {
               const isGroup = targetId.startsWith('group_');
@@ -229,8 +229,7 @@ function AssignmentEvaluation() {
               attachmentsMap[targetId] = [];
             }
           })
-        );
-        setAttachments(attachmentsMap);
+        ).then(() => setAttachments(attachmentsMap));
       }
     } catch (err) {
       console.error('Error fetching data:', err);
