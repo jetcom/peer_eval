@@ -98,42 +98,31 @@ function Evaluation() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        // Check if image uploads are enabled
-        try {
-          const uploadStatusRes = await axios.get('/api/evaluations/attachments/status');
-          setImageUploadsEnabled(uploadStatusRes.data.enabled);
-        } catch (err) {
-          console.log('Image uploads not available');
-        }
+        // Page settings load alongside the evaluations rather than before
+        // them; each is optional, so a failure leaves its default in place
+        const settingsLoaded = Promise.all([
+          axios.get('/api/evaluations/attachments/status')
+            .then(res => setImageUploadsEnabled(res.data.enabled))
+            .catch(() => console.log('Image uploads not available')),
 
-        // Check if this specific phase is past due and get due date info (only for non-masquerade views)
-        if (!masqueradeUserId) {
-          try {
-            // Pass the phase and class_id to get phase-specific read-only status
-            const phaseParam = isFinalEvaluation ? 'final' : phase;
-            const readOnlyRes = await axios.get(`/api/evaluations/is-read-only?phase=${phaseParam}${classId ? `&class_id=${classId}` : ''}`);
-            setIsPastDue(readOnlyRes.data.isReadOnly);
-            if (readOnlyRes.data.dueDate) {
+          // Whether this phase is past due, and its due date (own form only)
+          masqueradeUserId ? null : axios.get(
+            `/api/evaluations/is-read-only?phase=${isFinalEvaluation ? 'final' : phase}${classId ? `&class_id=${classId}` : ''}`
+          ).then(res => {
+            setIsPastDue(res.data.isReadOnly);
+            if (res.data.dueDate) {
               setDueDate({
-                date: readOnlyRes.data.dueDate,
-                timezone: readOnlyRes.data.timezone || 'America/New_York'
+                date: res.data.dueDate,
+                timezone: res.data.timezone || 'America/New_York'
               });
             }
-          } catch (err) {
-            console.error('Failed to check read-only status:', err);
-          }
-        }
+          }).catch(err => console.error('Failed to check read-only status:', err)),
 
-        // Fetch class config to get min_comment_words
-        if (classId) {
-          try {
-            const classRes = await axios.get(`/api/classes/${classId}/config`);
-            setMinCommentWords(classRes.data.min_comment_words || 0);
-          } catch (err) {
-            // If endpoint doesn't exist or fails, default to 0
-            console.error('Failed to fetch class config:', err);
-          }
-        }
+          // The class's minimum comment length
+          !classId ? null : axios.get(`/api/classes/${classId}/config`)
+            .then(res => setMinCommentWords(res.data.min_comment_words || 0))
+            .catch(err => console.error('Failed to fetch class config:', err))
+        ]);
 
         // Build query params for API calls
         const params = new URLSearchParams();
@@ -261,6 +250,8 @@ function Evaluation() {
             setPreviousEvaluations(prevEvalsMap);
           }
         }
+
+        await settingsLoaded;
       } catch (err) {
         setMessage({ type: 'error', text: 'Failed to load data' });
       } finally {
