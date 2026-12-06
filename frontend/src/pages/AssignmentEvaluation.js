@@ -66,16 +66,24 @@ function AssignmentEvaluation() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      // Check if image uploads are enabled
-      try {
-        const uploadStatusRes = await axios.get('/api/evaluations/attachments/status');
-        setImageUploadsEnabled(uploadStatusRes.data.enabled);
-      } catch (err) {
-        console.log('Image uploads not available');
-      }
+      const userIdParam = masqueradeUserId ? `?user_id=${masqueradeUserId}` : '';
+      const groupUrl = classId
+        ? `/api/groups/my/group?class_id=${classId}${userIdParam ? '&' + userIdParam.substring(1) : ''}`
+        : `/api/groups/my/group${userIdParam}`;
+      // Text typed earlier for targets not rated yet (own form only)
+      const scope = !masqueradeUserId && user?.id ? draftScope(evalTypeId) : null;
 
-      // Fetch assignment details
-      const assignmentRes = await axios.get(`/api/assignments/${assignmentId}`);
+      // Everything the form needs is requested at once. The group and the
+      // image-upload setting are optional, so their failures are kept aside.
+      const [assignmentRes, groupResult, evalsRes, drafts] = await Promise.all([
+        axios.get(`/api/assignments/${assignmentId}`),
+        axios.get(groupUrl).then(res => ({ group: res.data }), error => ({ error })),
+        axios.get(`/api/assignments/evaluations/my/${classId}${userIdParam}`),
+        scope ? loadDrafts(user.id, scope) : {},
+        axios.get('/api/evaluations/attachments/status')
+          .then(res => setImageUploadsEnabled(res.data.enabled))
+          .catch(() => console.log('Image uploads not available'))
+      ]);
       setAssignment(assignmentRes.data);
 
       // Find the eval type
@@ -89,19 +97,10 @@ function AssignmentEvaluation() {
       }
 
       const isAudienceType = foundEvalType.eval_type === 'audience';
-      const userIdParam = masqueradeUserId ? `?user_id=${masqueradeUserId}` : '';
 
-      // Fetch user's group. Audience evaluations work without one.
-      const groupUrl = classId
-        ? `/api/groups/my/group?class_id=${classId}${userIdParam ? '&' + userIdParam.substring(1) : ''}`
-        : `/api/groups/my/group${userIdParam}`;
-      let myGroup = null;
-      try {
-        const groupRes = await axios.get(groupUrl);
-        myGroup = groupRes.data;
-      } catch (err) {
-        if (!isAudienceType) throw err;
-      }
+      // The user's group. Audience evaluations work without one.
+      if (groupResult.error && !isAudienceType) throw groupResult.error;
+      const myGroup = groupResult.group || null;
       setGroup(myGroup);
 
       // Audience evaluations: the server decides who can be evaluated and when
@@ -112,8 +111,6 @@ function AssignmentEvaluation() {
         setAudienceInfo(audienceData);
       }
 
-      // Fetch existing evaluations
-      const evalsRes = await axios.get(`/api/assignments/evaluations/my/${classId}${userIdParam}`);
       const assignmentData = evalsRes.data.assignments.find(a => a.id === parseInt(assignmentId));
 
       if (assignmentData) {
@@ -124,9 +121,6 @@ function AssignmentEvaluation() {
 
         // Ratings start blank: nothing is pre-filled, so nothing is saved
         // until the student enters it
-        // Text typed earlier for targets not rated yet (own form only)
-        const scope = !masqueradeUserId && user?.id ? draftScope(evalTypeId) : null;
-        const drafts = scope ? await loadDrafts(user.id, scope) : {};
         draftScopeRef.current = scope;
         const draftFor = (existing, key) => (existing ? null : drafts[key]) || null;
 
@@ -219,9 +213,9 @@ function AssignmentEvaluation() {
         setStartedTargets(started);
         lastSavedDataRef.current = JSON.stringify(evalMap);
 
-        // Fetch attachments for existing evaluations
+        // Attachments for existing evaluations arrive after the form is shown
         const attachmentsMap = {};
-        await Promise.all(
+        Promise.all(
           Object.entries(evalIdMap).map(async ([targetId, evalId]) => {
             try {
               const isGroup = targetId.startsWith('group_');
@@ -235,8 +229,7 @@ function AssignmentEvaluation() {
               attachmentsMap[targetId] = [];
             }
           })
-        );
-        setAttachments(attachmentsMap);
+        ).then(() => setAttachments(attachmentsMap));
       }
     } catch (err) {
       console.error('Error fetching data:', err);

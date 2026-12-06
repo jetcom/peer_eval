@@ -1,7 +1,9 @@
 const { Resend } = require('resend');
 
-// Initialize Resend with API key
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Initialize Resend with API key. Without one the server still starts
+// (beta, tests, local development); every send below checks for the key
+// first and reports that email is not configured.
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 // Default from address - use your verified domain
 const DEFAULT_FROM = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || 'PeerEvals <hello@peerevals.app>';

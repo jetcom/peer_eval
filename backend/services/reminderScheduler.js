@@ -412,9 +412,11 @@ async function processSchedule(schedule, now) {
           const membership = groupMembers.find(gm => gm.userId === student.id);
           if (!membership) continue;
 
+          // Everyone the student evaluates: the group, and themself when
+          // the class includes self-evaluation
           const teammateIds = membership.group.members
             .map(m => m.user.id)
-            .filter(tid => tid !== student.id);
+            .filter(tid => classInfo.includeSelfEval === 1 || tid !== student.id);
 
           if (teammateIds.length === 0) continue;
 

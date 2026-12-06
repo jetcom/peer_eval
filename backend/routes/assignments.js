@@ -156,6 +156,16 @@ router.post('/', authenticateToken, manageNewAssignment, async (req, res) => {
       return res.status(403).json({ error: 'Permission denied' });
     }
 
+    // Peer evaluations follow the class's self-evaluation setting unless
+    // the request says otherwise
+    const classSettings = await prisma.class.findUnique({
+      where: { id: parseInt(class_id) },
+      select: { includeSelfEval: true }
+    });
+    const includesSelf = (et) => (et.include_self !== undefined
+      ? !!et.include_self
+      : et.eval_type === 'peer' && classSettings?.includeSelfEval === 1);
+
     const assignment = await prisma.assignment.create({
       data: {
         classId: class_id,
@@ -169,7 +179,7 @@ router.post('/', authenticateToken, manageNewAssignment, async (req, res) => {
             name: et.name,
             targetType: et.target_type || 'individual',
             weight: et.weight || 1.0,
-            includeSelf: et.include_self ? 1 : 0,
+            includeSelf: includesSelf(et) ? 1 : 0,
             isRequired: et.is_required !== false ? 1 : 0,
             minCompletion: et.min_completion || null,
             requireComments: et.require_comments ? 1 : 0,
@@ -544,69 +554,105 @@ router.get('/evaluations/my/:classId', authenticateToken, viewClass, async (req,
       return res.status(403).json({ error: 'Not authorized for this student' });
     }
 
-    // Get all assignments for this class
-    const assignments = await prisma.assignment.findMany({
-      where: { classId },
-      include: EVAL_TYPES_INCLUDE,
-      orderBy: { orderIndex: 'asc' }
-    });
-
-    // Get user's group for this class
-    const groupMember = await prisma.groupMember.findFirst({
-      where: {
-        userId,
-        group: { classId }
-      },
-      include: {
-        group: {
-          include: {
-            members: {
-              include: { user: true }
-            }
-          }
-        }
-      }
-    });
-
-    // Students without a group can still take part in audience evaluations,
-    // so a missing group is reported as null rather than an error.
-
-    const evalTypeIds = assignments.flatMap(a => a.evalTypes.map(et => et.id));
-
-    // Audience rounds: what this student owes and how far along they are
-    const audienceSummaries = {};
-    for (const a of assignments) {
-      for (const et of a.evalTypes) {
-        if (!audience.isAudienceEvalType(et)) continue;
-        const ctx = await audience.loadAudienceContext(et.id);
-        if (!ctx) continue;
-        const { targets, ...summary } = await audience.getStudentAudienceStatus(ctx, userId);
-        audienceSummaries[et.id] = summary;
-      }
-    }
-
-    const [individualEvals, groupEvals] = await Promise.all([
-      prisma.assignmentEvaluation.findMany({
+    // Every table is read directly by class, all in one go. Nested includes
+    // and a separate load per audience round used to cost this request some
+    // twenty trips to the database one after another.
+    const ofClass = { assignment: { classId } };   // filter for an eval type
+    const inClass = { evalType: ofClass };         // filter for a row that belongs to an eval type
+    const mine = { evaluatorId: userId, evalType: ofClass };
+    const [
+      cls, assignmentRows, evalTypeRows, criteria, slots, excusals, presenterAssignments,
+      individualEvalRows, groupEvalRows, individualScores, groupScores,
+      groupRows, memberRows, enrollments, users
+    ] = await Promise.all([
+      prisma.class.findUnique({ where: { id: classId }, select: { id: true, name: true, dueDateTimezone: true } }),
+      prisma.assignment.findMany({ where: { classId }, orderBy: { orderIndex: 'asc' } }),
+      prisma.assignmentEvalType.findMany({ where: ofClass, orderBy: { id: 'asc' } }),
+      prisma.evalTypeCriterion.findMany({ where: inClass, orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }] }),
+      prisma.presentationSlot.findMany({ where: inClass, orderBy: { id: 'asc' } }),
+      prisma.presentationExcusal.findMany({ where: inClass }),
+      prisma.presentationAssignment.findMany({ where: inClass }),
+      prisma.assignmentEvaluation.findMany({ where: mine, orderBy: { id: 'asc' } }),
+      prisma.groupEvaluation.findMany({ where: mine, orderBy: { id: 'asc' } }),
+      prisma.assignmentEvaluationScore.findMany({ where: { evaluation: mine }, orderBy: { id: 'asc' } }),
+      prisma.groupEvaluationScore.findMany({ where: { groupEvaluation: mine }, orderBy: { id: 'asc' } }),
+      prisma.group.findMany({ where: { classId }, orderBy: { name: 'asc' } }),
+      prisma.groupMember.findMany({ where: { group: { classId } }, orderBy: { id: 'asc' } }),
+      prisma.classEnrollment.findMany({ where: { classId } }),
+      prisma.user.findMany({
         where: {
-          evaluatorId: userId,
-          evalTypeId: { in: evalTypeIds }
+          OR: [
+            { enrollments: { some: { classId } } },
+            { groupMemberships: { some: { group: { classId } } } }
+          ]
         },
-        include: {
-          scores: true,
-          evalType: true
-        }
-      }),
-      prisma.groupEvaluation.findMany({
-        where: {
-          evaluatorId: userId,
-          evalTypeId: { in: evalTypeIds }
-        },
-        include: {
-          scores: true,
-          evalType: true
-        }
+        select: { id: true, firstName: true, lastName: true, email: true, role: true },
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }]
       })
     ]);
+
+    const groupedBy = (rows, key) => {
+      const map = new Map();
+      for (const row of rows) {
+        if (!map.has(row[key])) map.set(row[key], []);
+        map.get(row[key]).push(row);
+      }
+      return (id) => map.get(id) || [];
+    };
+    const userById = new Map(users.map(u => [u.id, u]));
+    const assignmentById = new Map(assignmentRows.map(a => [a.id, a]));
+    const criteriaOf = groupedBy(criteria, 'evalTypeId');
+    const slotsOf = groupedBy(slots, 'evalTypeId');
+    const excusalsOf = groupedBy(excusals, 'evalTypeId');
+    const presenterAssignmentsOf = groupedBy(presenterAssignments, 'evalTypeId');
+
+    // Put the rows back together in the shape the nested includes gave
+    const evalTypes = evalTypeRows.map(et => ({
+      ...et,
+      criteria: criteriaOf(et.id),
+      presentationSlots: slotsOf(et.id),
+      presentationExcusals: excusalsOf(et.id),
+      presentationAssignments: presenterAssignmentsOf(et.id),
+      assignment: { ...assignmentById.get(et.assignmentId), class: cls }
+    }));
+    const evalTypeById = new Map(evalTypes.map(et => [et.id, et]));
+    const evalTypesOf = groupedBy(evalTypes, 'assignmentId');
+    const assignments = assignmentRows.map(a => ({ ...a, evalTypes: evalTypesOf(a.id) }));
+
+    const membersOf = groupedBy(memberRows.filter(m => userById.has(m.userId)), 'groupId');
+    const groups = groupRows.map(g => ({
+      ...g,
+      members: membersOf(g.id).map(m => ({ ...m, user: userById.get(m.userId) }))
+    }));
+
+    // The user's group in this class. Students without a group can still
+    // take part in audience evaluations, so a missing group is reported as
+    // null rather than an error.
+    const ownGroup = groups.find(g => g.members.some(m => m.userId === userId));
+    const groupMember = ownGroup ? { group: ownGroup } : null;
+
+    const individualScoresOf = groupedBy(individualScores, 'evaluationId');
+    const groupScoresOf = groupedBy(groupScores, 'groupEvaluationId');
+    const individualEvals = individualEvalRows.map(e => ({
+      ...e, scores: individualScoresOf(e.id), evalType: evalTypeById.get(e.evalTypeId)
+    }));
+    const groupEvals = groupEvalRows.map(e => ({
+      ...e, scores: groupScoresOf(e.id), evalType: evalTypeById.get(e.evalTypeId)
+    }));
+
+    // Audience rounds: what this student owes and how far along they are
+    const enrolledIds = new Set(enrollments.map(e => e.userId));
+    const students = users.filter(u => u.role === 'student' && enrolledIds.has(u.id));
+    const audienceSummaries = {};
+    for (const et of evalTypes) {
+      if (!audience.isAudienceEvalType(et)) continue;
+      const ctx = audience.buildAudienceContext(et, groups, students);
+      const { targets, ...summary } = await audience.getStudentAudienceStatus(ctx, userId, {
+        groupEvals: groupEvalRows.filter(e => e.evalTypeId === et.id),
+        individualEvals: individualEvalRows.filter(e => e.evalTypeId === et.id)
+      });
+      audienceSummaries[et.id] = summary;
+    }
 
     // Format response
     const formatWithAudience = (a) => {

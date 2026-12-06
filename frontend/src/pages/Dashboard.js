@@ -8,6 +8,7 @@ import ChangePasswordModal from '../components/ChangePasswordModal';
 import StudentClassSelector from '../components/StudentClassSelector';
 import CustomDropdown from '../components/CustomDropdown';
 import AssignmentDashboard from '../components/AssignmentDashboard';
+import { includesSelf, evalTargets, countForTargets } from '../utils/evalTargets';
 // Helper function to calculate effective due date for a phase using cascading logic
 function getEffectiveDueDate(phase, numPhases, hasFinalEvaluation, phaseDueDates) {
   if (!phaseDueDates) return null;
@@ -177,21 +178,23 @@ function Dashboard() {
     }
   };
 
+  // Who the student shown here evaluates: their group, with or without
+  // themselves depending on the class's self-evaluation setting
+  const evaluatorId = isTeacherOrAdmin && masqueradeUser ? parseInt(masqueradeUser) : user?.id;
+  const targets = evalTargets(group?.members, evaluatorId, includesSelf(group?.class));
+
+  const statusFor = (rows) => {
+    const done = countForTargets(rows, targets);
+    if (targets.length > 0 && done === targets.length) return 'completed';
+    if (done > 0) return 'in-progress';
+    return 'not-started';
+  };
+
   const getPhaseStatus = (phase) => {
     if (!group) return 'not-started';
-    const memberCount = group.members.length;
-
     // Phase 4 is Final Evaluation - check finalComments
-    if (phase === 4) {
-      if (finalComments.length === memberCount) return 'completed';
-      if (finalComments.length > 0) return 'in-progress';
-      return 'not-started';
-    }
-
-    const phaseEvals = evaluations.filter(e => e.phase === phase);
-    if (phaseEvals.length === memberCount) return 'completed';
-    if (phaseEvals.length > 0) return 'in-progress';
-    return 'not-started';
+    if (phase === 4) return statusFor(finalComments);
+    return statusFor(evaluations.filter(e => e.phase === phase));
   };
 
   const handleLogout = () => {
@@ -208,16 +211,16 @@ function Dashboard() {
     const hasFinalEval = currentClass.has_final_evaluation === 1 ||
                          currentClass.has_final_evaluation === true ||
                          currentClass.has_final_evaluation === undefined;
-    const memberCount = group.members.length;
+    if (targets.length === 0) return false;
 
     // Check all phase evaluations
     for (let phase = 1; phase <= numPhases; phase++) {
       const phaseEvals = evaluations.filter(e => e.phase === phase);
-      if (phaseEvals.length < memberCount) return false;
+      if (countForTargets(phaseEvals, targets) < targets.length) return false;
     }
 
     // Check final evaluation if applicable
-    if (hasFinalEval && finalComments.length < memberCount) return false;
+    if (hasFinalEval && countForTargets(finalComments, targets) < targets.length) return false;
 
     return true;
   })();
@@ -518,7 +521,7 @@ function Dashboard() {
                         </tr>
                       </thead>
                       <tbody>
-                        {group.members.map(member => (
+                        {targets.map(member => (
                           <tr key={member.id}>
                             <td>{member.last_name}, {member.first_name} {member.id === (masqueradeUser || user?.id) && '(You)'}</td>
                             {Array.from({ length: currentClass?.num_phases || 3 }, (_, i) => i + 1).map(phase => {

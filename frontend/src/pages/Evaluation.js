@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ImageUpload from '../components/ImageUpload';
 import { loadDrafts, storeDrafts } from '../utils/evalDrafts';
+import { includesSelf, evalTargets } from '../utils/evalTargets';
 const CRITERIA = [
   { key: 'contribution', label: 'Contribution', description: 'Level of contribution to the project' },
   { key: 'communication', label: 'Communication', description: 'Quality and frequency of communication' },
@@ -64,6 +65,16 @@ function Evaluation() {
   const lastSavedDataRef = useRef(null);
   const draftScopeRef = useRef(null); // which form the loaded state belongs to
 
+  // Who this form is filled in as, and who they evaluate: their group, with
+  // or without themselves depending on the class's self-evaluation setting
+  const evaluatorId = masqueradeUserId ? parseInt(masqueradeUserId) : user?.id;
+  const targetsIn = useCallback(
+    (g) => evalTargets(g?.members, evaluatorId, includesSelf(g?.class)),
+    [evaluatorId]
+  );
+  const targets = useMemo(() => targetsIn(group), [targetsIn, group]);
+  const selfIncluded = includesSelf(group?.class);
+
   // Check if viewing as another user (read-only mode) OR if evaluations are past due
   const isReadOnly = !!masqueradeUserId || isPastDue;
 
@@ -87,42 +98,31 @@ function Evaluation() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        // Check if image uploads are enabled
-        try {
-          const uploadStatusRes = await axios.get('/api/evaluations/attachments/status');
-          setImageUploadsEnabled(uploadStatusRes.data.enabled);
-        } catch (err) {
-          console.log('Image uploads not available');
-        }
+        // Page settings load alongside the evaluations rather than before
+        // them; each is optional, so a failure leaves its default in place
+        const settingsLoaded = Promise.all([
+          axios.get('/api/evaluations/attachments/status')
+            .then(res => setImageUploadsEnabled(res.data.enabled))
+            .catch(() => console.log('Image uploads not available')),
 
-        // Check if this specific phase is past due and get due date info (only for non-masquerade views)
-        if (!masqueradeUserId) {
-          try {
-            // Pass the phase and class_id to get phase-specific read-only status
-            const phaseParam = isFinalEvaluation ? 'final' : phase;
-            const readOnlyRes = await axios.get(`/api/evaluations/is-read-only?phase=${phaseParam}${classId ? `&class_id=${classId}` : ''}`);
-            setIsPastDue(readOnlyRes.data.isReadOnly);
-            if (readOnlyRes.data.dueDate) {
+          // Whether this phase is past due, and its due date (own form only)
+          masqueradeUserId ? null : axios.get(
+            `/api/evaluations/is-read-only?phase=${isFinalEvaluation ? 'final' : phase}${classId ? `&class_id=${classId}` : ''}`
+          ).then(res => {
+            setIsPastDue(res.data.isReadOnly);
+            if (res.data.dueDate) {
               setDueDate({
-                date: readOnlyRes.data.dueDate,
-                timezone: readOnlyRes.data.timezone || 'America/New_York'
+                date: res.data.dueDate,
+                timezone: res.data.timezone || 'America/New_York'
               });
             }
-          } catch (err) {
-            console.error('Failed to check read-only status:', err);
-          }
-        }
+          }).catch(err => console.error('Failed to check read-only status:', err)),
 
-        // Fetch class config to get min_comment_words
-        if (classId) {
-          try {
-            const classRes = await axios.get(`/api/classes/${classId}/config`);
-            setMinCommentWords(classRes.data.min_comment_words || 0);
-          } catch (err) {
-            // If endpoint doesn't exist or fails, default to 0
-            console.error('Failed to fetch class config:', err);
-          }
-        }
+          // The class's minimum comment length
+          !classId ? null : axios.get(`/api/classes/${classId}/config`)
+            .then(res => setMinCommentWords(res.data.min_comment_words || 0))
+            .catch(err => console.error('Failed to fetch class config:', err))
+        ]);
 
         // Build query params for API calls
         const params = new URLSearchParams();
@@ -146,11 +146,12 @@ function Evaluation() {
           }
 
           setGroup(groupRes.data);
+          const targets = targetsIn(groupRes.data);
 
           // Initialize final comments and points
           const fcMap = {};
           const fpMap = {};
-          groupRes.data.members.forEach(member => {
+          targets.forEach(member => {
             const existing = finalCommentsRes.data.find(fc => fc.evaluatee_id === member.id);
             fcMap[member.id] = existing?.comments || '';
             fpMap[member.id] = existing?.final_points || 0;
@@ -162,7 +163,7 @@ function Evaluation() {
 
           // Build previous evaluations map for Final Evaluation (all phases)
           const prevEvalsMap = {};
-          groupRes.data.members.forEach(member => {
+          targets.forEach(member => {
             const memberPrevEvals = evalRes.data
               .filter(e => e.evaluatee_id === member.id)
               .sort((a, b) => a.phase - b.phase);
@@ -185,6 +186,7 @@ function Evaluation() {
           }
 
           setGroup(groupRes.data);
+          const targets = targetsIn(groupRes.data);
 
           // Initialize evaluations state from existing data
           const evalMap = {};
@@ -195,7 +197,7 @@ function Evaluation() {
           const drafts = scope ? await loadDrafts(user.id, scope) : {};
           draftScopeRef.current = scope;
 
-          groupRes.data.members.forEach(member => {
+          targets.forEach(member => {
             const existing = phaseEvals.find(e => e.evaluatee_id === member.id);
             // No pre-filled ratings: the form starts blank
             evalMap[member.id] = existing || {
@@ -218,9 +220,9 @@ function Evaluation() {
           // auto-save its pre-filled placeholder scores as a real evaluation
           lastSavedDataRef.current = JSON.stringify(evalMap);
 
-          // Fetch attachments for existing evaluations
+          // Attachments for existing evaluations arrive after the form is shown
           const attachmentsMap = {};
-          await Promise.all(
+          Promise.all(
             Object.entries(evalIdMap).map(async ([memberId, evalId]) => {
               try {
                 const attRes = await axios.get(`/api/evaluations/${evalId}/attachments`);
@@ -230,14 +232,13 @@ function Evaluation() {
                 attachmentsMap[memberId] = [];
               }
             })
-          );
-          setAttachments(attachmentsMap);
+          ).then(() => setAttachments(attachmentsMap));
 
           // Build previous evaluations map for Phase 2+
           const currentPhase = parseInt(phase);
           if (currentPhase > 1) {
             const prevEvalsMap = {};
-            groupRes.data.members.forEach(member => {
+            targets.forEach(member => {
               const memberPrevEvals = evalRes.data
                 .filter(e => e.evaluatee_id === member.id && e.phase < currentPhase)
                 .sort((a, b) => a.phase - b.phase);
@@ -248,6 +249,8 @@ function Evaluation() {
             setPreviousEvaluations(prevEvalsMap);
           }
         }
+
+        await settingsLoaded;
       } catch (err) {
         setMessage({ type: 'error', text: 'Failed to load data' });
       } finally {
@@ -256,7 +259,7 @@ function Evaluation() {
     };
 
     fetchData();
-  }, [phase, classId, masqueradeUserId, isFinalEvaluation, user?.id]);
+  }, [phase, classId, masqueradeUserId, isFinalEvaluation, user?.id, targetsIn]);
 
   // Auto-save function (doesn't validate total points - just saves current state)
   const performAutoSave = useCallback(async (skipValidation = true) => {
@@ -275,14 +278,14 @@ function Evaluation() {
 
     // Only complete evaluations are saved
     const completeMembers = isFinalEvaluation
-      ? group.members
-      : group.members.filter(member => isComplete(evaluations[member.id]));
+      ? targets
+      : targets.filter(member => isComplete(evaluations[member.id]));
     if (completeMembers.length === 0) return false;
 
     setAutoSaveStatus('saving');
     try {
       if (isFinalEvaluation) {
-        const promises = group.members.map(member =>
+        const promises = targets.map(member =>
           axios.post('/api/evaluations/final-comments', {
             evaluatee_id: member.id,
             comments: finalComments[member.id] || '',
@@ -316,7 +319,7 @@ function Evaluation() {
       setAutoSaveStatus('error');
       return false;
     }
-  }, [isReadOnly, group, isFinalEvaluation, totalPoints, finalComments, finalPoints, evaluations, phase, classId, isComplete]);
+  }, [isReadOnly, group, targets, isFinalEvaluation, totalPoints, finalComments, finalPoints, evaluations, phase, classId, isComplete]);
 
   // Debounced auto-save when data changes
   useEffect(() => {
@@ -356,12 +359,12 @@ function Evaluation() {
     const scope = draftScope(classId, phase);
     if (draftScopeRef.current !== scope) return;
     const drafts = {};
-    group.members.forEach(member => {
+    targets.forEach(member => {
       const evaluation = evaluations[member.id];
       if (!isComplete(evaluation) && evaluation?.comments) drafts[member.id] = evaluation.comments;
     });
     storeDrafts(user.id, scope, drafts);
-  }, [evaluations, isReadOnly, loading, group, isFinalEvaluation, user, classId, phase, isComplete]);
+  }, [evaluations, isReadOnly, loading, group, targets, isFinalEvaluation, user, classId, phase, isComplete]);
 
   // Deadline auto-save timer
   useEffect(() => {
@@ -491,10 +494,10 @@ function Evaluation() {
     // Only complete evaluations are saved; the rest stay drafts
     const completeMembers = isFinalEvaluation
       ? []
-      : (group?.members || []).filter(member => isComplete(evaluations[member.id]));
+      : targets.filter(member => isComplete(evaluations[member.id]));
     const uncompleteMembers = isFinalEvaluation
       ? []
-      : (group?.members || []).filter(member => !isComplete(evaluations[member.id]));
+      : targets.filter(member => !isComplete(evaluations[member.id]));
     if (!isFinalEvaluation && completeMembers.length === 0) {
       setMessage({ type: 'error', text: `Nothing to submit yet. An evaluation needs every criterion rated, a score and a comment${minCommentWords > 1 ? ` of at least ${minCommentWords} words` : ''}.` });
       setSaving(false);
@@ -505,7 +508,7 @@ function Evaluation() {
     if (minCommentWords > 0 && group?.members) {
       const membersWithInsufficientWords = [];
       if (isFinalEvaluation) {
-        group.members.forEach(member => {
+        targets.forEach(member => {
           const wordCount = countWords(finalComments[member.id]);
           if (wordCount < minCommentWords) {
             membersWithInsufficientWords.push(`${member.first_name} ${member.last_name} (${wordCount} words)`);
@@ -532,7 +535,7 @@ function Evaluation() {
     try {
       if (isFinalEvaluation) {
         // Save only final comments and points
-        const promises = group.members.map(member =>
+        const promises = targets.map(member =>
           axios.post('/api/evaluations/final-comments', {
             evaluatee_id: member.id,
             comments: finalComments[member.id],
@@ -565,7 +568,7 @@ function Evaluation() {
 
         if (uncompleteMembers.length > 0) {
           const names = uncompleteMembers.map(m => `${m.first_name} ${m.last_name}`).join(', ');
-          setMessage({ type: 'info', text: `Saved ${completeMembers.length} of ${group.members.length}. Still to complete: ${names}.` });
+          setMessage({ type: 'info', text: `Saved ${completeMembers.length} of ${targets.length}. Still to complete: ${names}.` });
         } else {
           setMessage({ type: 'success', text: 'Evaluations saved successfully!' });
         }
@@ -662,7 +665,7 @@ function Evaluation() {
             </>
           ) : (
             <>
-              <p>Please evaluate each team member (including yourself) on the following criteria using a 5-point scale.</p>
+              <p>Please evaluate each team member {selfIncluded ? '(including yourself) ' : ''}on the following criteria using a 5-point scale.</p>
               <p>Also provide a score out of 100 and any comments for each member.</p>
             </>
           )}
@@ -684,7 +687,7 @@ function Evaluation() {
                 </tr>
               </thead>
               <tbody>
-                {group.members.map(member => (
+                {targets.map(member => (
                   <tr key={member.id}>
                     <td>
                       {member.last_name}, {member.first_name}
@@ -729,7 +732,7 @@ function Evaluation() {
 
         {isFinalEvaluation ? (
           /* Final Evaluation - only final comments for each member */
-          group?.members.map(member => (
+          targets.map(member => (
             <div key={member.id} className="card evaluation-section">
               <div className="member-name">
                 {member.last_name}, {member.first_name} {member.id === (masqueradeUserId ? parseInt(masqueradeUserId) : user?.id) && '(Self)'}
@@ -828,7 +831,7 @@ function Evaluation() {
           ))
         ) : (
           /* Regular Phase Evaluation */
-          group?.members.map(member => (
+          targets.map(member => (
             <div key={member.id} className="card evaluation-section">
               <div className="member-name">
                 {member.last_name}, {member.first_name} {member.id === (masqueradeUserId ? parseInt(masqueradeUserId) : user?.id) && '(Self-Evaluation)'}

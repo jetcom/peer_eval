@@ -73,6 +73,33 @@ npm start
 
 The frontend runs on `http://localhost:3000`
 
+## Tests
+
+Integration tests start the real server against an empty Postgres database,
+the way a deployment does (schema push, seed, `server.js`), and exercise it
+over HTTP: logging in and expired sessions, setting up phase-based and
+assignment-based classes, students submitting evaluations, the instructor
+dashboards, and who is allowed to read which class.
+
+```bash
+npm test                 # from the repo root, before pushing to beta or main
+npm test -- access       # only the test files whose name contains "access"
+```
+
+A throwaway Postgres is started in a temp folder using the `initdb` and
+`pg_ctl` on this machine (`brew install postgresql@16`) and removed
+afterwards. To use an existing local database instead, set
+`TEST_DATABASE_URL`. The database is wiped first, so only a local one is
+accepted; the tests never touch the production database and send no email.
+
+The same tests, plus a frontend build, run in GitHub Actions on every push
+to `main` and `beta` and on pull requests
+(`.github/workflows/integration-tests.yml`). Turn on **Wait for CI** in a
+Railway service's settings to have a failing run block that deployment.
+
+Tests live in `backend/test/integration/`; add a `*.test.js` file there and
+it is picked up.
+
 ## Default Admin Account
 
 - **Email**: admin@example.com
@@ -152,6 +179,7 @@ When creating or editing a class, you can configure:
 - **Due Date Timezone**: Select from common US timezones or UTC
 - **Phase Due Dates**: Set individual deadlines per phase
 - **Minimum Comment Words**: Optional minimum word count for evaluation comments
+- **Include Self-Evaluation**: Whether students also evaluate themselves. Off, they evaluate only their teammates
 - **Instructors**: Assign one or more instructors
 
 ## Admin Dashboard Tabs
