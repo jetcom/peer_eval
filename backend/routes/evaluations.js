@@ -572,18 +572,28 @@ router.post('/final-comments', authenticateToken, async (req, res) => {
   }
 });
 
-// Get all evaluations (admin sees all, teacher sees their classes only)
+// Which classes a teacher or admin may read evaluations from. With
+// ?class_id=N only that class is read, so a dashboard loads the one class
+// it is showing rather than every class there is; a teacher is still
+// limited to their own classes.
+async function classFilterFor(req) {
+  const classId = req.query.class_id ? parseInt(req.query.class_id) : null;
+  if (req.query.class_id && Number.isNaN(classId)) return { classId: -1 };
+  if (req.user.role === 'admin') {
+    return classId ? { classId } : {};
+  }
+  const teacherClasses = await prisma.class.findMany({
+    where: { teacherId: req.user.id, ...(classId ? { id: classId } : {}) },
+    select: { id: true }
+  });
+  return { classId: { in: teacherClasses.map(c => c.id) } };
+}
+
+// Get evaluations (admin sees all, teacher sees their classes only);
+// ?class_id=N narrows it to one class
 router.get('/all', authenticateToken, requireTeacher, async (req, res) => {
   try {
-    // Build class filter for teachers
-    let classFilter = {};
-    if (req.user.role !== 'admin') {
-      const teacherClasses = await prisma.class.findMany({
-        where: { teacherId: req.user.id },
-        select: { id: true }
-      });
-      classFilter = { classId: { in: teacherClasses.map(c => c.id) } };
-    }
+    const classFilter = await classFilterFor(req);
 
     const evaluations = await prisma.evaluation.findMany({
       where: classFilter,
@@ -653,18 +663,11 @@ router.get('/all', authenticateToken, requireTeacher, async (req, res) => {
   }
 });
 
-// Get all final comments (admin sees all, teacher sees their classes only)
+// Get final comments (admin sees all, teacher sees their classes only);
+// ?class_id=N narrows it to one class
 router.get('/all-final-comments', authenticateToken, requireTeacher, async (req, res) => {
   try {
-    // Build class filter for teachers
-    let classFilter = {};
-    if (req.user.role !== 'admin') {
-      const teacherClasses = await prisma.class.findMany({
-        where: { teacherId: req.user.id },
-        select: { id: true }
-      });
-      classFilter = { classId: { in: teacherClasses.map(c => c.id) } };
-    }
+    const classFilter = await classFilterFor(req);
 
     const comments = await prisma.finalComment.findMany({
       where: classFilter,

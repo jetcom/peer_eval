@@ -42,7 +42,6 @@ function AdminDashboard() {
     return tab;
   });
   const [users, setUsers] = useState([]);
-  const [, setGroups] = useState([]);
   const [classes, setClasses] = useState([]);
   const [evaluations, setEvaluations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,7 +54,6 @@ function AdminDashboard() {
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [groupMembers, setGroupMembers] = useState([]);
   const [reportGroup, setReportGroup] = useState('all');
-  const [, setGroupsWithMembers] = useState([]);
   const [selectedClass, setSelectedClass] = useState(() => {
     return localStorage.getItem('adminSelectedClass') || '';
   });
@@ -119,6 +117,17 @@ function AdminDashboard() {
     localStorage.setItem('adminActiveTab', activeTab);
   }, [activeTab]);
 
+  // The full user list is only searched on the Users tab (adding an existing
+  // user to a class), so it is loaded when that tab is opened
+  useEffect(() => {
+    if (activeTab !== 'users') return;
+    let stale = false;
+    axios.get('/api/users')
+      .then(res => { if (!stale) setUsers(res.data); })
+      .catch(err => console.error('Failed to fetch users:', err));
+    return () => { stale = true; };
+  }, [activeTab]);
+
   // Fetch class-specific data when selectedClass changes
   useEffect(() => {
     // A reply for a class the user has since switched away from is dropped,
@@ -130,6 +139,8 @@ function AdminDashboard() {
       loadedClassRef.current = selectedClass;
       setClassGroups([]);
       setClassStudents([]);
+      setEvaluations([]);
+      setFinalCommentsData([]);
       setAssignmentEvaluations(null);
       setPaperReviewData(null);
       setClassDataLoading(!!selectedClass);
@@ -138,19 +149,27 @@ function AdminDashboard() {
       if (!selectedClass) {
         setClassGroups([]);
         setClassStudents([]);
+        setEvaluations([]);
+        setFinalCommentsData([]);
         setAssignmentEvaluations(null);
         setPaperReviewData(null);
         return;
       }
+      // Wait for the class list: until it is in, the class's evaluation mode
+      // is unknown, and this effect runs again when it arrives
+      if (classes.length === 0) return;
       // An assignment-based class also needs its assignment evaluations and
       // paper reviews; everything is requested at once rather than in turn
       const currentClass = classes.find(c => c.id.toString() === selectedClass);
       const isAssignments = currentClass?.evaluation_mode === 'assignments';
       const noData = { data: null };
       try {
-        const [groupsRes, studentsRes, assignmentEvalsRes, paperReviewRes] = await Promise.all([
+        // Only this class's evaluations are loaded, never every class's
+        const [groupsRes, studentsRes, evalsRes, finalCommentsRes, assignmentEvalsRes, paperReviewRes] = await Promise.all([
           axios.get(`/api/classes/${selectedClass}/groups`),
           axios.get(`/api/classes/${selectedClass}/students`),
+          axios.get(`/api/evaluations/all?class_id=${selectedClass}`),
+          axios.get(`/api/evaluations/all-final-comments?class_id=${selectedClass}`),
           !isAssignments ? noData : axios.get(`/api/assignments/evaluations/admin/${selectedClass}`).catch(err => {
             console.error('Failed to fetch assignment evaluations:', err);
             return noData;
@@ -163,6 +182,8 @@ function AdminDashboard() {
         if (stale) return;
         setClassGroups(groupsRes.data);
         setClassStudents(studentsRes.data);
+        setEvaluations(evalsRes.data);
+        setFinalCommentsData(finalCommentsRes.data);
         setAssignmentEvaluations(assignmentEvalsRes.data);
         // Without assignment evaluations the paper reviews are not shown either
         setPaperReviewData(assignmentEvalsRes.data ? paperReviewRes.data : null);
@@ -181,20 +202,15 @@ function AdminDashboard() {
 
   const fetchData = async () => {
     try {
-      const [usersRes, groupsRes, evalsRes, groupsWithMembersRes, classesRes, finalCommentsRes] = await Promise.all([
-        axios.get('/api/users'),
-        axios.get('/api/groups'),
-        axios.get('/api/evaluations/all'),
-        axios.get('/api/groups/with-members'),
+      // Only the class list is loaded up front. A new class list re-runs the
+      // class effect above, which reloads the selected class's own data; the
+      // user list is only needed on the Users tab.
+      const [classesRes, usersRes] = await Promise.all([
         axios.get('/api/classes'),
-        axios.get('/api/evaluations/all-final-comments')
+        activeTab === 'users' ? axios.get('/api/users') : null
       ]);
-      setUsers(usersRes.data);
-      setGroups(groupsRes.data);
-      setEvaluations(evalsRes.data);
-      setGroupsWithMembers(groupsWithMembersRes.data);
       setClasses(classesRes.data);
-      setFinalCommentsData(finalCommentsRes.data);
+      if (usersRes) setUsers(usersRes.data);
 
       // Validate stored selectedClass - if it doesn't exist in the classes list, clear it
       if (selectedClass) {

@@ -70,15 +70,18 @@ function TeacherDashboard() {
     try {
       const res = await axios.get('/api/classes');
       setClasses(res.data);
-      if (res.data.length > 0 && !selectedClass) {
-        setSelectedClass(res.data[0].id);
+      // Pick the first class only when none is chosen yet. Reading the
+      // current choice here, rather than depending on it, keeps choosing a
+      // class from fetching the class list (and the class's data) a second time
+      if (res.data.length > 0) {
+        setSelectedClass(current => current || res.data[0].id);
       }
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to load classes' });
     } finally {
       setLoading(false);
     }
-  }, [selectedClass]);
+  }, []);
 
   const fetchClassData = useCallback(async () => {
     // Only the latest request may fill the page: a reply for a class the
@@ -95,8 +98,8 @@ function TeacherDashboard() {
       const [studentsRes, groupsRes, evalsRes, finalCommentsRes, assignmentEvalsRes, paperReviewRes] = await Promise.all([
         axios.get(`/api/classes/${selectedClass}/students`),
         axios.get(`/api/classes/${selectedClass}/groups`),
-        axios.get('/api/evaluations/all'),
-        axios.get('/api/evaluations/all-final-comments'),
+        axios.get(`/api/evaluations/all?class_id=${selectedClass}`),
+        axios.get(`/api/evaluations/all-final-comments?class_id=${selectedClass}`),
         !isAssignments ? noData : axios.get(`/api/assignments/evaluations/admin/${selectedClass}`).catch(err => {
           console.error('Failed to fetch assignment evaluations:', err);
           return noData;
@@ -134,6 +137,8 @@ function TeacherDashboard() {
       loadedClassRef.current = selectedClass;
       setStudents([]);
       setGroups([]);
+      setEvaluations([]);
+      setFinalCommentsData([]);
       setAssignmentEvaluations(null);
       setPaperReviewData(null);
       setClassDataLoading(!!selectedClass);
