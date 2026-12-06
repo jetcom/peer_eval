@@ -4,7 +4,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
-const { get, post, ok, login, admin, createTeacher, createPhaseClass, enrollStudents, SEED_ADMIN } = require('./helpers');
+const { get, post, put, ok, login, admin, createTeacher, createPhaseClass, enrollStudents, SEED_ADMIN } = require('./helpers');
 
 test('the server is up', async () => {
   const res = await get('/api/health');
@@ -62,4 +62,31 @@ test('a new student must change their password, and can', async () => {
   assert.equal(oldLogin.status, 401, 'the old password no longer works');
   const again = await login(student.email, 'new-password-1');
   assert.equal(again.user.mustChangePassword, false);
+});
+
+test('an instructor changes their own name and password', async () => {
+  const teacher = await createTeacher();
+
+  const renamed = ok(await put('/api/auth/me', teacher.token, { first_name: '  Robin ', last_name: 'Renamed' }), 'update name');
+  assert.equal(renamed.first_name, 'Robin');
+  assert.equal(renamed.name, 'Robin Renamed');
+  assert.equal(ok(await get('/api/auth/me', teacher.token)).last_name, 'Renamed');
+  assert.equal((await put('/api/auth/me', teacher.token, { first_name: '', last_name: 'X' })).status, 400);
+
+  const tooShort = await post('/api/auth/change-password', teacher.token, { currentPassword: 'anything', newPassword: 'abc' });
+  assert.equal(tooShort.status, 400, 'a short new password is rejected by the server');
+  const wrong = await post('/api/auth/change-password', teacher.token, { currentPassword: 'not-it', newPassword: 'a-new-password' });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.body.error, 'Current password is incorrect');
+
+  ok(await post('/api/auth/change-password', teacher.token, { currentPassword: teacher.password, newPassword: 'a-new-password' }), 'change password');
+  assert.equal((await post('/api/auth/login', null, { email: teacher.email, password: teacher.password })).status, 401);
+  await login(teacher.email, 'a-new-password');
+});
+
+test('a student cannot rename themself', async () => {
+  const teacher = await createTeacher();
+  const cls = await createPhaseClass(teacher.token);
+  const [student] = await enrollStudents(teacher.token, cls.id, { 'Group 1': 2 });
+  assert.equal((await put('/api/auth/me', student.token, { first_name: 'New', last_name: 'Name' })).status, 403);
 });

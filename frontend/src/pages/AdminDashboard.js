@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ChangePasswordModal from '../components/ChangePasswordModal';
+import AccountModal from '../components/AccountModal';
 import CreateClassModal from '../components/admin/CreateClassModal';
 import ClassWizard from '../components/admin/ClassWizard';
 import ClassSettingsPanel from '../components/admin/ClassSettingsPanel';
@@ -87,6 +88,7 @@ function AdminDashboard() {
   const [copyingClass, setCopyingClass] = useState(null);
   const [pendingInstructorCount, setPendingInstructorCount] = useState(0);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [feedbackVersion, setFeedbackVersion] = useState(0); // bumped to reload the Feedback tab
   const [pendingCsvFile, setPendingCsvFile] = useState(null);
   const [csvPreview, setCsvPreview] = useState(null);
@@ -810,11 +812,15 @@ function AdminDashboard() {
           <button className="btn btn-secondary" onClick={() => navigate('/dashboard')}>
             Student View
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowAccount(true)}>
+            Account
+          </button>
           <button className="btn btn-secondary" onClick={handleLogout}>
             Logout
           </button>
         </div>
       </div>
+      {showAccount && <AccountModal onClose={() => setShowAccount(false)} />}
 
       {/* Modals */}
       {showFeedback && (
