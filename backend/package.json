@@ -11,7 +11,9 @@
     "db:studio": "prisma studio",
     "db:seed": "node prisma/seed.js",
     "db:generate": "npm run db:set-provider && prisma generate",
-    "postinstall": "npm run db:generate"
+    "postinstall": "npm run db:generate",
+    "test:integration": "node test/integration/run.js",
+    "test": "node test/integration/run.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
