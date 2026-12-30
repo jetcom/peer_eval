@@ -555,8 +555,58 @@ function verifyInstructorActionToken(token) {
   }
 }
 
-// One-click approve from email
+// Approve link from email — shows a confirmation page. The approval itself
+// is a POST: mail scanners and link previewers open every link in a message,
+// so a GET that approved would approve before any admin saw the request.
 router.get('/:id/approve-teacher-email', async (req, res) => {
+  const token = req.query.token;
+  const decoded = verifyInstructorActionToken(token);
+
+  if (!decoded || decoded.userId !== parseInt(req.params.id)) {
+    return res.status(400).send(renderActionPage('Invalid or Expired Link',
+      'This approval link is invalid or has expired. Please log in to the admin dashboard to review pending instructors.', 'error'));
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { role: true, email: true, firstName: true, lastName: true, university: true, department: true }
+    });
+
+    if (!user) {
+      return res.send(renderActionPage('User Not Found',
+        'This user no longer exists in the system.', 'error'));
+    }
+
+    if (user.role !== 'pending_teacher') {
+      return res.send(renderActionPage('Already Processed',
+        `${escapeHtml(user.firstName)} ${escapeHtml(user.lastName)} is no longer pending (current role: ${escapeHtml(user.role)}).`, 'info'));
+    }
+
+    const formHtml = `
+      <p>You are about to approve the instructor request from:</p>
+      <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; margin: 15px 0;">
+        <p style="margin: 4px 0;"><strong>Name:</strong> ${escapeHtml(user.firstName)} ${escapeHtml(user.lastName)}</p>
+        <p style="margin: 4px 0;"><strong>Email:</strong> ${escapeHtml(user.email)}</p>
+        <p style="margin: 4px 0;"><strong>University:</strong> ${escapeHtml(user.university || 'Not specified')}</p>
+        <p style="margin: 4px 0;"><strong>Department:</strong> ${escapeHtml(user.department || 'Not specified')}</p>
+      </div>
+      <form method="POST" action="/api/users/${decoded.userId}/approve-teacher-email?token=${encodeURIComponent(token)}">
+        <button type="submit"
+          style="background: #16a34a; color: white; border: none; padding: 12px 24px; border-radius: 6px; font-size: 16px; cursor: pointer;">
+          Approve Instructor
+        </button>
+      </form>
+    `;
+    res.send(renderActionPage('Approve Instructor Request', formHtml, 'form'));
+  } catch (err) {
+    console.error('Email approve teacher form error:', err);
+    res.status(500).send(renderActionPage('Error', 'Something went wrong. Please try again from the admin dashboard.', 'error'));
+  }
+});
+
+// Handle approve confirmation
+router.post('/:id/approve-teacher-email', async (req, res) => {
   const token = req.query.token;
   const decoded = verifyInstructorActionToken(token);
 
@@ -578,7 +628,7 @@ router.get('/:id/approve-teacher-email', async (req, res) => {
 
     if (user.role !== 'pending_teacher') {
       return res.send(renderActionPage('Already Processed',
-        `${user.firstName} ${user.lastName} is no longer pending (current role: ${user.role}).`, 'info'));
+        `${escapeHtml(user.firstName)} ${escapeHtml(user.lastName)} is no longer pending (current role: ${escapeHtml(user.role)}).`, 'info'));
     }
 
     await prisma.user.update({
@@ -595,7 +645,7 @@ router.get('/:id/approve-teacher-email', async (req, res) => {
     }
 
     res.send(renderActionPage('Instructor Approved',
-      `<strong>${user.firstName} ${user.lastName}</strong> (${user.email}) has been approved as an instructor. They have been notified by email.`, 'success'));
+      `<strong>${escapeHtml(user.firstName)} ${escapeHtml(user.lastName)}</strong> (${escapeHtml(user.email)}) has been approved as an instructor. They have been notified by email.`, 'success'));
   } catch (err) {
     console.error('Email approve teacher error:', err);
     res.status(500).send(renderActionPage('Error', 'Something went wrong. Please try again from the admin dashboard.', 'error'));
