@@ -4,7 +4,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
-const { get, post, put, ok, login, admin, createTeacher, createPhaseClass, enrollStudents, SEED_ADMIN } = require('./helpers');
+const { get, post, put, ok, login, admin, createTeacher, createPhaseClass, enrollStudents, unique, SEED_ADMIN } = require('./helpers');
 
 test('the server is up', async () => {
   const res = await get('/api/health');
@@ -89,4 +89,35 @@ test('a student cannot rename themself', async () => {
   const cls = await createPhaseClass(teacher.token);
   const [student] = await enrollStudents(teacher.token, cls.id, { 'Group 1': 2 });
   assert.equal((await put('/api/auth/me', student.token, { first_name: 'New', last_name: 'Name' })).status, 403);
+});
+
+test('opening the approve link from the admin email does not approve; confirming does', async () => {
+  // Mail scanners open every link in a message, so the link itself must
+  // not change anything. Only the confirmation button's POST approves.
+  const email = `${unique('pending')}@example.com`;
+  const password = unique('pw');
+  const registered = ok(await post('/api/auth/register-instructor', null, {
+    email, password, first_name: 'Pat', last_name: 'Pending', university: 'Test University', department: 'Testing'
+  }), 'register instructor');
+  const id = registered.user.id;
+
+  const reviewToken = jwt.sign({ userId: id, purpose: 'instructor-review' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const link = `/api/users/${id}/approve-teacher-email?token=${encodeURIComponent(reviewToken)}`;
+
+  const opened = await get(link);
+  assert.equal(opened.status, 200);
+  assert.match(opened.body, /Approve Instructor/);
+  const stillPending = await post('/api/auth/login', null, { email, password });
+  assert.equal(stillPending.status, 403);
+  assert.equal(stillPending.body.pending, true);
+
+  const forged = jwt.sign({ userId: id, purpose: 'instructor-review' }, 'some-other-secret', { expiresIn: '1h' });
+  assert.equal((await post(`/api/users/${id}/approve-teacher-email?token=${encodeURIComponent(forged)}`)).status, 400);
+  assert.equal((await post('/api/auth/login', null, { email, password })).status, 403);
+
+  const confirmed = await post(link);
+  assert.equal(confirmed.status, 200);
+  assert.match(confirmed.body, /Instructor Approved/);
+  const session = await login(email, password);
+  assert.equal(session.user.role, 'teacher');
 });
